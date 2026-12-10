@@ -3,13 +3,18 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Embeddable 3D Book Component (Cover-Styled Back)</title>
-  <script src="https://apis.google.com/js/api.js"></script>
-  <script src="https://accounts.google.com/gsi/client"></script>
+  <title>Embeddable 3D Book Component (GAS Drive Integration)</title>
 </head>
 <body style="margin:0; padding:24px; background:transparent;">
 
-<div class="ibook-embed" data-ibook data-pdf-src="./sample.pdf" data-max-cached="24" data-bleed="3">
+<div
+  class="ibook-embed"
+  data-ibook
+  data-pdf-src="./sample.pdf"
+  data-gas-url="https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec"
+  data-max-cached="24"
+  data-bleed="3"
+>
   <style>
     .ibook-embed {
       --ibook-single-width: clamp(140px, 44%, 440px);
@@ -556,6 +561,80 @@
       display: none;
     }
 
+    /* GAS フォルダ内 PDF 選択モーダル */
+    .ibook-embed .ibook-picker-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 9999;
+    }
+
+    .ibook-embed .ibook-picker-backdrop.is-open {
+      display: flex;
+    }
+
+    .ibook-embed .ibook-picker-dialog {
+      width: 100%;
+      max-width: 440px;
+      max-height: 75vh;
+      background: #ffffff;
+      color: #0f172a;
+      border-radius: 10px;
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.28);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      font-size: 12px;
+    }
+
+    .ibook-embed .ibook-picker-header {
+      padding: 12px 14px;
+      border-bottom: 1px solid #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 600;
+    }
+
+    .ibook-embed .ibook-picker-close {
+      border: none;
+      background: transparent;
+      color: #64748b;
+      font-size: 16px;
+      line-height: 1;
+      cursor: pointer;
+      padding: 2px 6px;
+    }
+
+    .ibook-embed .ibook-picker-list {
+      padding: 8px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .ibook-embed .ibook-picker-item {
+      width: 100%;
+      text-align: left;
+      padding: 8px 10px;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      background: #f8fafc;
+      color: #1e293b;
+      cursor: pointer;
+      font-size: 12px;
+      font-family: inherit;
+    }
+
+    .ibook-embed .ibook-picker-item:hover {
+      background: #e2e8f0;
+    }
+
     @media (max-width: 640px) {
       .ibook-embed {
         --ibook-single-width: 45%;
@@ -579,6 +658,17 @@
       Googleドライブから開く
     </button>
     <span class="ibook-status" aria-live="polite"></span>
+  </div>
+
+  <!-- 複数PDF選択モーダル -->
+  <div class="ibook-picker-backdrop" role="dialog" aria-modal="true" aria-label="Googleドライブ内のPDFを選択">
+    <div class="ibook-picker-dialog">
+      <div class="ibook-picker-header">
+        <span>フォルダ内のPDFを選択</span>
+        <button type="button" class="ibook-picker-close" aria-label="閉じる">×</button>
+      </div>
+      <div class="ibook-picker-list"></div>
+    </div>
   </div>
 
   <div class="ibook-body" role="button" tabindex="0" aria-label="本を開いて試し読みする">
@@ -643,105 +733,50 @@
     pdfjsLib.GlobalWorkerOptions.workerSrc =
       'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.mjs';
 
-    // Google Drive Picker 設定（ご自身のGoogle Cloudコンソール値に置き換えてください）
-    const GDRIVE_API_KEY = 'YOUR_GOOGLE_API_KEY';
-    const GDRIVE_CLIENT_ID = 'YOUR_GOOGLE_CLIENT_ID';
-    const GDRIVE_SCOPES = 'https://www.googleapis.com/auth/drive.readonly';
+    // デプロイした GAS ウェブアプリの URL を設定してください（または div の data-gas-url に指定）
+    const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbz2aY-tnt9oCRddl80mHW-ctkbd6-vgcxBk1iKnEpriYdV7S0djbSkTl9ee4xtkRDxdNw/exec';
 
-    let gapiPickerLoaded = false;
-    let tokenClient = null;
-    let accessToken = null;
-
-    function ensureGooglePickerReady() {
-      return new Promise((resolve, reject) => {
-        if (gapiPickerLoaded && window.google?.picker) {
-          resolve();
-          return;
-        }
-        if (!window.gapi) {
-          reject(new Error('Google API スクリプト（gapi）が読み込まれていません'));
-          return;
-        }
-        window.gapi.load('picker', {
-          callback: () => {
-            gapiPickerLoaded = true;
-            resolve();
-          },
-          onerror: () => reject(new Error('Google Picker の読み込みに失敗しました'))
-        });
-      });
+    function base64ToUint8Array(base64) {
+      const binary = atob(base64);
+      const len = binary.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return bytes;
     }
 
-    function requestDriveAccessToken() {
-      return new Promise((resolve, reject) => {
-        if (!window.google?.accounts?.oauth2) {
-          reject(new Error('Google Identity Services が読み込まれていません'));
-          return;
-        }
-        if (!GDRIVE_CLIENT_ID || GDRIVE_CLIENT_ID === 'YOUR_GOOGLE_CLIENT_ID') {
-          reject(new Error('GDRIVE_CLIENT_ID が未設定です'));
-          return;
-        }
-        if (!tokenClient) {
-          tokenClient = window.google.accounts.oauth2.initTokenClient({
-            client_id: GDRIVE_CLIENT_ID,
-            scope: GDRIVE_SCOPES,
-            callback: (resp) => {
-              if (resp.error) {
-                reject(new Error(resp.error));
-                return;
-              }
-              accessToken = resp.access_token;
-              resolve(accessToken);
-            }
-          });
-        }
-        tokenClient.requestAccessToken({ prompt: accessToken ? '' : 'consent' });
-      });
-    }
-
-    async function downloadDriveFileAsBytes(fileId, token) {
-      const res = await fetch(
-        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`
-          }
-        }
-      );
+    async function fetchPdfListFromGas(gasUrl) {
+      const sep = gasUrl.includes('?') ? '&' : '?';
+      const res = await fetch(`${gasUrl}${sep}mode=list`, { method: 'GET' });
       if (!res.ok) {
-        throw new Error(`Drive ダウンロード失敗 (${res.status})`);
+        throw new Error(`GAS 通信エラー (${res.status})`);
       }
-      const buf = await res.arrayBuffer();
-      return new Uint8Array(buf);
+      const data = await res.json();
+      if (!data.ok) {
+        throw new Error(data.error || 'PDF一覧の取得に失敗しました');
+      }
+      return Array.isArray(data.files) ? data.files : [];
     }
 
-    async function openGoogleDrivePicker(onFilePicked) {
-      if (!GDRIVE_API_KEY || GDRIVE_API_KEY === 'YOUR_GOOGLE_API_KEY') {
-        throw new Error('GDRIVE_API_KEY が未設定です');
+    async function fetchPdfFileFromGas(gasUrl, fileId = '') {
+      const params = new URLSearchParams();
+      if (fileId) params.set('fileId', fileId);
+      const query = params.toString();
+      const url = query ? `${gasUrl}${gasUrl.includes('?') ? '&' : '?'}${query}` : gasUrl;
+
+      const res = await fetch(url, { method: 'GET' });
+      if (!res.ok) {
+        throw new Error(`GAS 通信エラー (${res.status})`);
       }
-      await ensureGooglePickerReady();
-      const token = await requestDriveAccessToken();
-
-      const view = new window.google.picker.DocsView(window.google.picker.ViewId.DOCS)
-        .setMimeTypes('application/pdf')
-        .setIncludeFolders(true);
-
-      const picker = new window.google.picker.PickerBuilder()
-        .setDeveloperKey(GDRIVE_API_KEY)
-        .setOAuthToken(token)
-        .addView(view)
-        .setCallback(async (data) => {
-          if (data.action === window.google.picker.Action.PICKED) {
-            const doc = data.docs?.[0];
-            if (!doc?.id) return;
-            const bytes = await downloadDriveFileAsBytes(doc.id, token);
-            await onFilePicked(bytes, doc.name || 'drive.pdf');
-          }
-        })
-        .build();
-
-      picker.setVisible(true);
+      const data = await res.json();
+      if (!data.ok || !data.base64) {
+        throw new Error(data.error || 'PDFデータの取得に失敗しました');
+      }
+      return {
+        bytes: base64ToUint8Array(data.base64),
+        name: data.name || 'drive.pdf'
+      };
     }
 
     const sharedCanvas = document.createElement('canvas');
@@ -913,6 +948,9 @@
       const backCoverEl = root.querySelector('.ibook-back-cover');
       const fileInput = root.querySelector('.ibook-file-input');
       const gdriveBtn = root.querySelector('.ibook-gdrive-btn');
+      const pickerBackdrop = root.querySelector('.ibook-picker-backdrop');
+      const pickerCloseBtn = root.querySelector('.ibook-picker-close');
+      const pickerListEl = root.querySelector('.ibook-picker-list');
       const zoomInBtn = root.querySelector('.ibook-zoom-in');
       const zoomOutBtn = root.querySelector('.ibook-zoom-out');
       const zoomResetBtn = root.querySelector('.ibook-zoom-reset');
@@ -1672,16 +1710,77 @@
         });
       }
 
+      function closePickerModal() {
+        pickerBackdrop?.classList.remove('is-open');
+      }
+
+      function openPickerModal(files, gasUrl) {
+        if (!pickerBackdrop || !pickerListEl) return;
+        pickerListEl.innerHTML = '';
+
+        files.forEach((file) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'ibook-picker-item';
+          btn.textContent = file.name;
+          btn.addEventListener('click', async () => {
+            closePickerModal();
+            if (statusEl) {
+              delete statusEl.dataset.error;
+              statusEl.textContent = `Googleドライブから取得中 (${file.name})...`;
+            }
+            const loaded = await fetchPdfFileFromGas(gasUrl, file.id);
+            await loadPdfSource(loaded.bytes, loaded.name);
+          });
+          pickerListEl.appendChild(btn);
+        });
+
+        pickerBackdrop.classList.add('is-open');
+      }
+
+      pickerCloseBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closePickerModal();
+      });
+
+      pickerBackdrop?.addEventListener('click', (e) => {
+        if (e.target === pickerBackdrop) {
+          closePickerModal();
+        }
+      });
+
       gdriveBtn?.addEventListener('click', async (e) => {
         e.stopPropagation();
+        const gasUrl = (root.dataset.gasUrl || GAS_WEB_APP_URL || '').trim();
+        if (!gasUrl || gasUrl.includes('YOUR_DEPLOYMENT_ID')) {
+          if (statusEl) {
+            statusEl.dataset.error = '1';
+            statusEl.textContent = 'GAS ウェブアプリの URL を設定してください';
+          }
+          return;
+        }
+
         try {
           if (statusEl) {
             delete statusEl.dataset.error;
-            statusEl.textContent = 'Googleドライブに接続中...';
+            statusEl.textContent = 'GoogleドライブのPDF一覧を取得中...';
           }
-          await openGoogleDrivePicker(async (bytes, fileName) => {
-            await loadPdfSource(bytes, fileName);
-          });
+
+          const files = await fetchPdfListFromGas(gasUrl);
+          if (files.length === 0) {
+            throw new Error('フォルダ内にPDFが見つかりません');
+          }
+
+          if (files.length === 1) {
+            if (statusEl) {
+              statusEl.textContent = `Googleドライブから取得中 (${files[0].name})...`;
+            }
+            const loaded = await fetchPdfFileFromGas(gasUrl, files[0].id);
+            await loadPdfSource(loaded.bytes, loaded.name);
+          } else {
+            if (statusEl) statusEl.textContent = '';
+            openPickerModal(files, gasUrl);
+          }
         } catch (err) {
           console.error('Googleドライブ連携エラー:', err);
           if (statusEl) {
