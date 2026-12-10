@@ -1,0 +1,2269 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Embeddable 3D Book Component (Stable Two-Pass)</title>
+</head>
+<body style="margin:0; padding:24px; background:transparent;">
+
+<div
+  class="ibook-embed"
+  data-ibook
+  data-pdf-src=""
+  data-gas-url="https://script.google.com/macros/s/AKfycbz2aY-tnt9oCRddl80mHW-ctkbd6-vgcxBk1iKnEpriYdV7S0djbSkTl9ee4xtkRDxdNw/exec"
+  data-max-cached="24"
+  data-bleed="3"
+>
+  <style>
+    .ibook-embed {
+      --ibook-single-width: clamp(140px, 44%, 440px);
+      --ibook-thickness: 16px;
+      --ibook-anim-speed: 0.75s;
+      --ibook-bleed-scale: 1.04;
+
+      position: relative;
+      width: 100%;
+      min-height: clamp(320px, 65vw, 640px);
+      padding-top: 12px;
+      padding-bottom: 250px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      perspective: 2000px;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+      overflow: visible;
+    }
+
+    .ibook-embed *,
+    .ibook-embed *::before,
+    .ibook-embed *::after {
+      box-sizing: border-box;
+    }
+
+    .ibook-embed .ibook-toolbar {
+      position: relative;
+      order: -1;
+      margin-bottom: 26px;
+      transform: translateY(-6px);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      color: #64748b;
+      z-index: 30;
+    }
+
+    .ibook-embed .ibook-toolbar button,
+    .ibook-embed .ibook-toolbar label {
+      touch-action: manipulation;
+    }
+
+    .ibook-embed .ibook-body {
+      position: relative;
+      width: var(--ibook-single-width);
+      aspect-ratio: 1.4142 / 1;
+      transform-style: preserve-3d;
+      transition: transform 0.22s ease-out;
+      cursor: pointer;
+      touch-action: manipulation;
+      z-index: 10;
+    }
+
+    .ibook-embed .ibook-body.is-zoomed {
+      cursor: grab;
+      touch-action: none;
+    }
+
+    .ibook-embed .ibook-body.is-panning {
+      cursor: grabbing;
+      touch-action: none;
+    }
+
+    .ibook-embed .ibook-body.is-open {
+      transition: transform var(--ibook-anim-speed) cubic-bezier(0.25, 1, 0.5, 1);
+      box-shadow: none;
+    }
+
+    .ibook-embed .ibook-body::after {
+      content: '';
+      position: absolute;
+      inset: 14px 10px 15px 10px;
+      border-radius: 6px;
+      background-color: transparent;
+      transform: translateZ(-2px);
+      box-shadow: 0 22px 45px 4px rgba(0, 0, 0, 0.32);
+      opacity: 0;
+      pointer-events: none;
+      transition: none;
+    }
+
+    .ibook-embed .ibook-body.is-open:not(.is-even-single-end):not(.is-closing):not(.is-returning-from-end)::after {
+      opacity: 1;
+      transition: opacity 0.25s ease 0.15s;
+    }
+
+    .ibook-embed .ibook-body.is-open.is-returning-from-end:not(.is-even-single-end)::after {
+      opacity: 1;
+      transition: opacity 0.25s ease 0.55s;
+    }
+
+    .ibook-embed .ibook-body.is-even-single-end::after,
+    .ibook-embed .ibook-body.is-closing::after {
+      opacity: 0 !important;
+      transition: none !important;
+    }
+
+    .ibook-embed .ibook-body.is-even-single-end,
+    .ibook-embed .ibook-body.is-even-single-end.is-open {
+      box-shadow: none;
+    }
+
+    .ibook-embed .ibook-body.is-hovering,
+    .ibook-embed .ibook-body.is-panning,
+    .ibook-embed .ibook-body.is-pinching {
+      transition: transform 0.04s linear !important;
+    }
+
+    .ibook-embed .ibook-body.is-open .ibook-fore-edge,
+    .ibook-embed .ibook-body.is-even-single-end .ibook-fore-edge {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.2s ease, visibility 0s linear 0.2s;
+    }
+
+    .ibook-embed .ibook-front-board {
+      position: absolute;
+      inset: 0;
+      opacity: 1;
+      visibility: visible;
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      border-radius: 2px 8px 8px 2px;
+      transform: translateZ(calc(var(--ibook-thickness) * -1));
+      transform-style: preserve-3d;
+      box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
+      pointer-events: none;
+      transition: opacity 0.2s ease, visibility 0s linear 0.2s;
+    }
+
+    .ibook-embed .ibook-body.is-open .ibook-front-board,
+    .ibook-embed .ibook-body.is-even-single-end .ibook-front-board {
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.15s ease, visibility 0s linear 0.15s;
+    }
+
+    .ibook-embed .ibook-body.is-even-single-end .ibook-back-cover {
+      opacity: 1;
+      visibility: visible;
+      transform: translateX(-100%) translateZ(calc(var(--ibook-thickness) * -1));
+      border-radius: 8px 2px 2px 8px;
+      box-shadow: -14px 20px 38px -10px rgba(0, 0, 0, 0.48);
+      transition: none;
+    }
+
+    .ibook-embed .ibook-body:not(.is-even-single-end) .ibook-back-cover {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: none;
+    }
+
+    .ibook-embed .ibook-body.is-even-single-end .ibook-back-cover::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: var(--ibook-thickness);
+      height: 100%;
+      background: linear-gradient(90deg, #0f172a, #334155, #1e293b);
+      transform-origin: left center;
+      transform: rotateY(90deg);
+      border-radius: 2px 0 0 2px;
+      pointer-events: none;
+    }
+
+    .ibook-embed .ibook-body.is-even-single-end .ibook-leaf.is-hidden-at-end {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.15s ease;
+    }
+
+    .ibook-embed .ibook-spine {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: var(--ibook-thickness);
+      height: 100%;
+      background: linear-gradient(90deg, #1e293b, #334155, #0f172a);
+      transform-origin: left center;
+      transform: rotateY(90deg);
+      border-radius: 2px 0 0 2px;
+    }
+
+    .ibook-embed .ibook-fore-edge {
+      position: absolute;
+      top: 2px;
+      right: 0;
+      width: calc(var(--ibook-thickness) - 2px);
+      height: calc(100% - 4px);
+      background: repeating-linear-gradient(
+        90deg,
+        #f8fafc 0px,
+        #e2e8f0 1px,
+        #cbd5e1 2px
+      );
+      transform-origin: right center;
+      transform: rotateY(-90deg);
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      transition: opacity 0.2s ease 0.35s, visibility 0s linear 0.35s;
+    }
+
+    .ibook-embed .ibook-back-cover {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      visibility: hidden;
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      border-radius: 2px 8px 8px 2px;
+      transform: translateZ(calc(var(--ibook-thickness) * -1));
+      transform-style: preserve-3d;
+      box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
+      pointer-events: none;
+      transition: none;
+    }
+
+    .ibook-embed .ibook-back-cover::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0.18) 0%,
+        rgba(0, 0, 0, 0.24) 3%,
+        rgba(255, 255, 255, 0.08) 5%,
+        transparent 14%,
+        rgba(255, 255, 255, 0.05) 50%,
+        rgba(0, 0, 0, 0.2) 100%
+      );
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    .ibook-embed .ibook-leaf {
+      position: absolute;
+      top: 2px;
+      bottom: 2px;
+      left: 1px;
+      right: 3px;
+      transform-origin: left center;
+      transform-style: preserve-3d;
+      transition: transform var(--ibook-anim-speed) cubic-bezier(0.25, 1, 0.5, 1),
+                  box-shadow var(--ibook-anim-speed) cubic-bezier(0.25, 1, 0.5, 1);
+      border-radius: 1px 6px 6px 1px;
+      will-change: transform;
+    }
+
+    .ibook-embed .ibook-body.is-closing .ibook-leaf:not(.ibook-cover) {
+      transition: transform var(--ibook-anim-speed) cubic-bezier(0.25, 1, 0.5, 1),
+                  box-shadow var(--ibook-anim-speed) cubic-bezier(0.25, 1, 0.5, 1);
+    }
+
+    .ibook-embed .ibook-leaf.ibook-cover,
+    .ibook-embed .ibook-leaf.ibook-leaf--last-even {
+      top: 0;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      border-radius: 2px 8px 8px 2px;
+      box-shadow: 0 16px 32px -10px rgba(0, 0, 0, 0.38);
+      transition: transform var(--ibook-anim-speed) cubic-bezier(0.25, 1, 0.5, 1),
+                  box-shadow var(--ibook-anim-speed) cubic-bezier(0.25, 1, 0.5, 1);
+    }
+
+    .ibook-embed .ibook-body.is-open .ibook-leaf:not(.is-flipped):not(.is-hidden-at-end) {
+      transform: rotateY(-10deg);
+    }
+
+    .ibook-embed .ibook-leaf.is-flipped {
+      transform: rotateY(-175deg);
+    }
+
+    .ibook-embed .ibook-body.is-even-single-end .ibook-leaf.is-flipped {
+      transform: rotateY(-175deg) !important;
+    }
+
+    .ibook-embed .ibook-leaf.ibook-leaf--last-even.is-flipped {
+      transform: rotateY(-180deg) translateZ(2px) !important;
+      box-shadow: -14px 20px 36px -8px rgba(0, 0, 0, 0.42),
+                  -4px 8px 16px -4px rgba(0, 0, 0, 0.25);
+    }
+
+    .ibook-embed .ibook-body:not(.is-even-single-end) .ibook-leaf.ibook-leaf--last-even {
+      transform: rotateY(0deg) translateZ(0px);
+    }
+
+    .ibook-embed .ibook-body:not(.is-even-single-end) .ibook-leaf.ibook-leaf--last-even.is-flipped {
+      transform: rotateY(-175deg) translateZ(0px);
+    }
+
+    .ibook-embed .ibook-leaf.ibook-cover.is-flipped {
+      box-shadow: -12px 16px 28px -10px rgba(0, 0, 0, 0.28);
+    }
+
+    .ibook-embed .ibook-face {
+      position: absolute;
+      inset: 0;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      background-color: #f8fafc;
+      overflow: hidden;
+      border-radius: inherit;
+    }
+
+    .ibook-embed .ibook-cover .ibook-face--front,
+    .ibook-embed .ibook-leaf--last-even .ibook-face--back {
+      background-color: #0f172a;
+    }
+
+    .ibook-embed .ibook-face--empty {
+      background: transparent;
+      pointer-events: none;
+    }
+
+    .ibook-embed .ibook-face--empty::before,
+    .ibook-embed .ibook-face--empty::after {
+      display: none;
+    }
+
+    .ibook-embed .ibook-face--front::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: 20px;
+      background: linear-gradient(90deg, rgba(0, 0, 0, 0.16) 0%, rgba(0, 0, 0, 0.03) 45%, transparent 100%);
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    .ibook-embed .ibook-cover .ibook-face--front::before {
+      width: 100%;
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0.22) 0%,
+        rgba(0, 0, 0, 0.22) 3%,
+        rgba(255, 255, 255, 0.1) 5%,
+        transparent 12%,
+        rgba(255, 255, 255, 0.06) 50%,
+        rgba(0, 0, 0, 0.16) 100%
+      );
+    }
+
+    .ibook-embed .ibook-face--back {
+      transform: rotateY(180deg);
+      border-radius: 6px 1px 1px 6px;
+    }
+
+    .ibook-embed .ibook-cover .ibook-face--back,
+    .ibook-embed .ibook-leaf--last-even .ibook-face--back {
+      border-radius: 8px 2px 2px 8px;
+    }
+
+    .ibook-embed .ibook-face--back::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      right: 0;
+      width: 20px;
+      background: linear-gradient(-90deg, rgba(0, 0, 0, 0.16) 0%, rgba(0, 0, 0, 0.03) 45%, transparent 100%);
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    .ibook-embed .ibook-leaf--last-even .ibook-face--back::before {
+      inset: 0;
+      width: 100%;
+      background: linear-gradient(
+        -90deg,
+        rgba(255, 255, 255, 0.2) 0%,
+        rgba(0, 0, 0, 0.22) 3%,
+        rgba(255, 255, 255, 0.09) 6%,
+        transparent 14%,
+        rgba(255, 255, 255, 0.05) 50%,
+        rgba(0, 0, 0, 0.16) 100%
+      );
+    }
+
+    .ibook-embed img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      pointer-events: none;
+      border-radius: inherit;
+      transform: scale(var(--ibook-bleed-scale));
+      transform-origin: center center;
+    }
+
+    .ibook-embed .ibook-page-placeholder {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #f8fafc;
+      color: #94a3b8;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+    }
+
+    .ibook-embed .ibook-zoom-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 6px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      background: #ffffff;
+    }
+
+    .ibook-embed .ibook-zoom-btn {
+      width: 22px;
+      height: 22px;
+      border: none;
+      border-radius: 4px;
+      background: transparent;
+      color: #334155;
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .ibook-embed .ibook-zoom-btn:hover {
+      background: #f1f5f9;
+    }
+
+    .ibook-embed .ibook-zoom-reset {
+      min-width: 40px;
+      height: 22px;
+      padding: 0 4px;
+      border: none;
+      border-radius: 4px;
+      background: transparent;
+      color: #334155;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+    }
+
+    .ibook-embed .ibook-zoom-reset:hover {
+      background: #f1f5f9;
+    }
+
+    .ibook-embed .ibook-file-label,
+    .ibook-embed .ibook-gdrive-btn,
+    .ibook-embed .ibook-howto-btn,
+    .ibook-embed .ibook-rotate-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      background: #ffffff;
+      color: #334155;
+      cursor: pointer;
+      font-size: 11px;
+      font-family: inherit;
+    }
+
+    .ibook-embed .ibook-file-label:hover,
+    .ibook-embed .ibook-gdrive-btn:hover,
+    .ibook-embed .ibook-howto-btn:hover,
+    .ibook-embed .ibook-rotate-btn:hover {
+      background: #f1f5f9;
+    }
+
+    .ibook-embed .ibook-howto-btn.is-active,
+    .ibook-embed .ibook-rotate-btn.is-rotated {
+      background: #0f172a;
+      color: #ffffff;
+      border-color: #0f172a;
+    }
+
+    .ibook-embed input[type="file"].ibook-file-input {
+      display: none;
+    }
+
+    @media (max-width: 640px) {
+      .ibook-embed {
+        --ibook-single-width: 45%;
+        min-height: 85vw;
+        padding-top: 88px;
+        padding-bottom: 240px;
+      }
+
+      .ibook-embed .ibook-toolbar {
+        margin-bottom: 48px;
+      }
+    }
+  </style>
+
+  <!-- 画面全体オーバーレイ（閉じるボタンのみ＋背景・枠線なしの白太字カード） -->
+  <style>
+    .ibook-picker-backdrop {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.68);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 99999;
+      box-sizing: border-box;
+    }
+
+    .ibook-picker-backdrop.is-open {
+      display: flex;
+    }
+
+    .ibook-picker-dialog {
+      position: relative;
+      width: 100%;
+      max-width: 640px;
+      max-height: 86vh;
+      background: transparent;
+      border: none;
+      box-shadow: none;
+      display: flex;
+      flex-direction: column;
+      overflow: visible;
+      font-size: 12px;
+      box-sizing: border-box;
+    }
+
+    .ibook-picker-header {
+      position: relative;
+      width: 100%;
+      height: 0;
+      padding: 0;
+      border: none;
+      background: transparent;
+    }
+
+    .ibook-picker-close {
+      position: fixed;
+      top: 16px;
+      right: 20px;
+      border: none;
+      background: transparent;
+      color: #ffffff;
+      font-size: 28px;
+      line-height: 1;
+      cursor: pointer;
+      padding: 4px 8px;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+      z-index: 100000;
+    }
+
+    .ibook-picker-close:hover {
+      opacity: 0.75;
+    }
+
+    .ibook-picker-list {
+      padding: 14px;
+      overflow-y: auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+      gap: 14px;
+    }
+
+    .ibook-picker-card {
+      width: 100%;
+      padding: 6px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      box-shadow: none;
+      color: #ffffff;
+      cursor: pointer;
+      font-family: inherit;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      text-align: center;
+      transition: transform 0.14s ease, opacity 0.14s ease;
+      box-sizing: border-box;
+      touch-action: manipulation;
+    }
+
+    .ibook-picker-card:hover,
+    .ibook-picker-card:focus-visible {
+      transform: translateY(-2px);
+      background: transparent;
+      border: none;
+      box-shadow: none;
+      outline: none;
+    }
+
+    .ibook-picker-thumb-wrap {
+      width: 100%;
+      aspect-ratio: 1.4142 / 1;
+      border-radius: 5px;
+      overflow: hidden;
+      background: rgba(15, 23, 42, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+    }
+
+    .ibook-picker-thumb-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .ibook-picker-thumb-placeholder {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 23, 42, 0.55);
+      color: #ffffff;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 6px;
+    }
+
+    .ibook-picker-title {
+      font-size: 12px;
+      line-height: 1.4;
+      font-weight: 700;
+      color: #ffffff;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.75);
+      word-break: break-word;
+    }
+
+    @media (max-width: 480px) {
+      .ibook-picker-list {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        padding: 10px;
+      }
+    }
+  </style>
+
+  <!-- 上部コントロールバー -->
+  <div class="ibook-toolbar">
+    <div class="ibook-zoom-controls" aria-label="拡大縮小コントロール">
+      <button type="button" class="ibook-zoom-btn ibook-zoom-out" aria-label="縮小">−</button>
+      <button type="button" class="ibook-zoom-reset" aria-label="倍率を100%にリセット">100%</button>
+      <button type="button" class="ibook-zoom-btn ibook-zoom-in" aria-label="拡大">+</button>
+    </div>
+    <button type="button" class="ibook-rotate-btn" aria-label="本を90度回転">
+      ↻ 回転 (0°)
+    </button>
+    <button type="button" class="ibook-howto-btn">
+      使い方
+    </button>
+    <label class="ibook-file-label">
+      PDFを選択して読み込む
+      <input type="file" accept="application/pdf,.pdf" class="ibook-file-input">
+    </label>
+    <button type="button" class="ibook-gdrive-btn">
+      Googleドライブから開く
+    </button>
+    <span class="ibook-status" aria-live="polite"></span>
+  </div>
+
+  <!-- 表紙＋白太字タイトルのカード選択モーダル -->
+  <div class="ibook-picker-backdrop" role="dialog" aria-modal="true" aria-label="Googleドライブ内のPDFを選択">
+    <div class="ibook-picker-dialog">
+      <div class="ibook-picker-header">
+        <button type="button" class="ibook-picker-close" aria-label="閉じる">×</button>
+      </div>
+      <div class="ibook-picker-list"></div>
+    </div>
+  </div>
+
+  <div class="ibook-body" role="button" tabindex="0" aria-label="本を開いて試し読みする">
+    <div class="ibook-spine"></div>
+    <div class="ibook-fore-edge"></div>
+
+    <div class="ibook-front-board" aria-hidden="true"></div>
+    <div class="ibook-back-cover" aria-label="裏表紙"></div>
+  </div>
+
+  <script type="module">
+    const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbz2aY-tnt9oCRddl80mHW-ctkbd6-vgcxBk1iKnEpriYdV7S0djbSkTl9ee4xtkRDxdNw/exec';
+
+    const DRAFT_RENDER_CONFIG = { targetWidth: 560, quality: 0.72, maxScale: 1.5 };
+    const FINAL_RENDER_CONFIG = { targetWidth: 1280, quality: 0.9, maxScale: 2.2 };
+
+    const HOWTO_PAGES = [
+      {
+        src: 'https://placehold.co/997x705/1e293b/fbbf24?text=HOW+TO+USE%0A1.+Cover',
+        alt: '使い方ガイド 表紙'
+      },
+      {
+        src: 'https://placehold.co/997x705/ffffff/1e293b?text=HOW+TO+USE%0A2.+Flip+Pages',
+        alt: '使い方ガイド 2ページ目：クリックや矢印キーでページをめくる'
+      },
+      {
+        src: 'https://placehold.co/997x705/fffbeb/78350f?text=HOW+TO+USE%0A3.+Zoom+%26+Pan',
+        alt: '使い方ガイド 3ページ目：拡大縮小とドラッグ移動'
+      },
+      {
+        src: 'https://placehold.co/997x705/f0fdf4/14532d?text=HOW+TO+USE%0A4.+Open+Drive',
+        alt: '使い方ガイド 4ページ目：Googleドライブや端末から絵本を開く'
+      }
+    ];
+
+    let pdfjsLibPromise = null;
+    async function getPdfjsLib() {
+      if (!pdfjsLibPromise) {
+        pdfjsLibPromise = import('https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.mjs')
+          .then((mod) => {
+            if (mod?.GlobalWorkerOptions) {
+              mod.GlobalWorkerOptions.workerSrc =
+                'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.mjs';
+            }
+            return mod;
+          })
+          .catch((err) => {
+            pdfjsLibPromise = null;
+            throw err;
+          });
+      }
+      return pdfjsLibPromise;
+    }
+
+    getPdfjsLib().catch(() => {});
+
+    function base64ToUint8ArraySafe(base64) {
+      if (typeof base64 !== 'string' || base64.length === 0) {
+        throw new Error('Base64 データが空です');
+      }
+      const clean = base64.replace(/\s+/g, '');
+      const binary = atob(clean);
+      const len = binary.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return bytes;
+    }
+
+    async function fetchPdfListFromGas(gasUrl) {
+      const sep = gasUrl.includes('?') ? '&' : '?';
+      const res = await fetch(`${gasUrl}${sep}mode=list`, { method: 'GET' });
+      if (!res.ok) {
+        throw new Error(`GAS 通信エラー (${res.status})`);
+      }
+      const data = await res.json();
+      if (!data.ok) {
+        throw new Error(data.error || 'PDF一覧の取得に失敗しました');
+      }
+      return Array.isArray(data.files) ? data.files : [];
+    }
+
+    async function fetchPdfFileFromGas(gasUrl, fileId = '') {
+      const params = new URLSearchParams();
+      if (fileId) params.set('fileId', fileId);
+      const query = params.toString();
+      const url = query ? `${gasUrl}${gasUrl.includes('?') ? '&' : '?'}${query}` : gasUrl;
+
+      const res = await fetch(url, { method: 'GET' });
+      if (!res.ok) {
+        throw new Error(`GAS 通信エラー (${res.status})`);
+      }
+      const data = await res.json();
+      if (!data.ok || !data.base64) {
+        throw new Error(data.error || 'PDFデータの取得に失敗しました');
+      }
+      const bytes = base64ToUint8ArraySafe(data.base64);
+      return {
+        bytes,
+        name: data.name || 'drive.pdf'
+      };
+    }
+
+    // 描画ごとに独立したキャンバスを生成し、非同期競合やゼロクリア事故を防ぐ
+    async function renderPdfPageToDataUrl(pdfDoc, pageNum, config = FINAL_RENDER_CONFIG) {
+      const page = await pdfDoc.getPage(pageNum);
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      try {
+        const baseViewport = page.getViewport({ scale: 1 });
+        const scale = Math.min(config.targetWidth / baseViewport.width, config.maxScale);
+        const viewport = page.getViewport({ scale });
+
+        canvas.width = Math.max(1, Math.round(viewport.width));
+        canvas.height = Math.max(1, Math.round(viewport.height));
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        return canvas.toDataURL('image/jpeg', config.quality);
+      } finally {
+        page.cleanup();
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    }
+
+    function createEmptyFace(faceModifier) {
+      const face = document.createElement('div');
+      face.className = `ibook-face ibook-face--${faceModifier} ibook-face--empty`;
+      return face;
+    }
+
+    function createPlaceholderFace(faceModifier, pageNum) {
+      const face = document.createElement('div');
+      face.className = `ibook-face ibook-face--${faceModifier}`;
+      face.dataset.pageNum = String(pageNum);
+
+      const ph = document.createElement('div');
+      ph.className = 'ibook-page-placeholder';
+      ph.textContent = `P.${pageNum}`;
+      face.appendChild(ph);
+      return face;
+    }
+
+    function createLeaf({ isCover = false, isLastEven = false, frontPage = null, backPage = null, emptyFront = false }) {
+      const leaf = document.createElement('div');
+      leaf.className = 'ibook-leaf ibook-turnable';
+      if (isCover) leaf.classList.add('ibook-cover');
+      if (isLastEven) leaf.classList.add('ibook-leaf--last-even');
+
+      if (frontPage) {
+        leaf.appendChild(createPlaceholderFace('front', frontPage));
+      } else if (emptyFront) {
+        leaf.appendChild(createEmptyFace('front'));
+      }
+
+      if (backPage) {
+        leaf.appendChild(createPlaceholderFace('back', backPage));
+      }
+      return leaf;
+    }
+
+    function buildSkeletonPages(bookBody, totalPages) {
+      bookBody.querySelectorAll('.ibook-leaf').forEach((el) => el.remove());
+      if (totalPages <= 0) return;
+
+      const leavesTopDown = [];
+      const bodyStartPage = 3;
+      const bodyCount = Math.max(0, totalPages - 2);
+      const isEvenTotal = totalPages % 2 === 0;
+
+      if (bodyCount > 0) {
+        const hasOddBody = bodyCount % 2 === 1;
+        const pairCount = Math.floor(bodyCount / 2);
+
+        if (hasOddBody && isEvenTotal) {
+          const lastPageNum = bodyStartPage + bodyCount - 1;
+          leavesTopDown.push(
+            createLeaf({
+              isLastEven: true,
+              frontPage: null,
+              backPage: lastPageNum,
+              emptyFront: true
+            })
+          );
+        }
+
+        for (let p = pairCount - 1; p >= 0; p--) {
+          const frontPageNum = bodyStartPage + p * 2;
+          const backPageNum = frontPageNum + 1;
+          leavesTopDown.push(
+            createLeaf({ frontPage: frontPageNum, backPage: backPageNum })
+          );
+        }
+
+        if (hasOddBody && !isEvenTotal) {
+          const lastPageNum = bodyStartPage + bodyCount - 1;
+          leavesTopDown.push(
+            createLeaf({ frontPage: lastPageNum, backPage: null })
+          );
+        }
+      }
+
+      leavesTopDown.push(
+        createLeaf({
+          isCover: true,
+          frontPage: 1,
+          backPage: totalPages >= 2 ? 2 : null
+        })
+      );
+
+      leavesTopDown.forEach((leaf) => bookBody.appendChild(leaf));
+    }
+
+    function applyImageToPageFaces(bookBody, pageNum, srcUrl, altText) {
+      if (!srcUrl) return;
+      const faces = bookBody.querySelectorAll(`.ibook-face[data-page-num="${pageNum}"]`);
+      faces.forEach((face) => {
+        let img = face.querySelector('img');
+        if (!img) {
+          img = document.createElement('img');
+          face.innerHTML = '';
+          face.appendChild(img);
+        }
+        img.src = srcUrl;
+        img.alt = altText;
+      });
+    }
+
+    function resetPageFaceToPlaceholder(bookBody, pageNum) {
+      const faces = bookBody.querySelectorAll(`.ibook-face[data-page-num="${pageNum}"]`);
+      faces.forEach((face) => {
+        face.innerHTML = '';
+        const ph = document.createElement('div');
+        ph.className = 'ibook-page-placeholder';
+        ph.textContent = `P.${pageNum}`;
+        face.appendChild(ph);
+      });
+    }
+
+    function formatPdfError(err, sourceLabel, isBinaryData = false) {
+      if (!isBinaryData && window.location.protocol === 'file:') {
+        return `file:// では読めない場合があります（ローカルサーバーで開いてください / 対象: ${sourceLabel}）`;
+      }
+      if (err?.name === 'PasswordException') {
+        return `パスワード保護されたPDFのため読み込めません（${sourceLabel}）`;
+      }
+      if (err?.name === 'InvalidPDFException') {
+        return `有効なPDFデータではありません（${sourceLabel}）`;
+      }
+      if (err?.name === 'MissingPDFException' || err?.status === 404) {
+        return `PDFが見つかりません（404: ${sourceLabel}）`;
+      }
+      const detail = err?.message ? `: ${err.message}` : '';
+      return `PDF読込失敗（${sourceLabel}${detail}）`;
+    }
+
+    function isTouchDevice() {
+      return Boolean(
+        'ontouchstart' in window ||
+        (navigator.maxTouchPoints && navigator.maxTouchPoints > 0) ||
+        window.matchMedia?.('(pointer: coarse)')?.matches
+      );
+    }
+
+    function getOrientationSnapshot() {
+      const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+      const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+      const aspectMode = vw > 0 && vh > 0 ? (vw > vh ? 'landscape' : 'portrait') : 'unknown';
+
+      let angle = null;
+      if (screen?.orientation && typeof screen.orientation.angle === 'number') {
+        angle = ((Math.round(screen.orientation.angle) % 360) + 360) % 360;
+      } else if (typeof window.orientation === 'number') {
+        angle = ((Math.round(window.orientation) % 360) + 360) % 360;
+      }
+
+      return { angle, aspectMode };
+    }
+
+    function initBookInteraction(root) {
+      if (root.dataset.ibookInitialized) return;
+      root.dataset.ibookInitialized = 'true';
+
+      const bookBody = root.querySelector('.ibook-body');
+      const statusEl = root.querySelector('.ibook-status');
+      const frontBoardEl = root.querySelector('.ibook-front-board');
+      const backCoverEl = root.querySelector('.ibook-back-cover');
+      const rotateBtn = root.querySelector('.ibook-rotate-btn');
+      const howtoBtn = root.querySelector('.ibook-howto-btn');
+      const fileInput = root.querySelector('.ibook-file-input');
+      const gdriveBtn = root.querySelector('.ibook-gdrive-btn');
+      const pickerBackdrop = root.querySelector('.ibook-picker-backdrop');
+      const pickerCloseBtn = pickerBackdrop?.querySelector('.ibook-picker-close');
+      const pickerListEl = pickerBackdrop?.querySelector('.ibook-picker-list');
+      const zoomInBtn = root.querySelector('.ibook-zoom-in');
+      const zoomOutBtn = root.querySelector('.ibook-zoom-out');
+      const zoomResetBtn = root.querySelector('.ibook-zoom-reset');
+      if (!bookBody) return;
+
+      if (pickerBackdrop && pickerBackdrop.parentElement !== document.body) {
+        document.body.appendChild(pickerBackdrop);
+      }
+
+      const rawBleed = Number(root.dataset.bleed);
+      if (!Number.isNaN(rawBleed) && rawBleed > 0) {
+        const bleedRatio = rawBleed > 1 ? rawBleed / 100 : rawBleed;
+        const scale = 1 + Math.min(bleedRatio, 0.35);
+        root.style.setProperty('--ibook-bleed-scale', String(scale));
+      }
+
+      const maxCachedBodyPages = Math.max(6, Number(root.dataset.maxCached) || 24);
+      const imageCache = new Map();
+      const pinnedPages = new Set([1, 2]);
+      const fetchedPdfCache = new Map();
+      const inflightPdfFetch = new Map();
+      const MAX_FETCHED_PDF_CACHE = 6;
+      const PREFETCH_TOP_COUNT = 2;
+
+      const MIN_ZOOM = 0.6;
+      const MAX_ZOOM = 2.0;
+      const ZOOM_STEP = 0.15;
+
+      let pdfDoc = null;
+      let totalPdfPages = 0;
+      let isHowtoMode = false;
+      let howtoTotalPages = 0;
+      let currentStep = 0;
+      let prevStep = 0;
+      let wasSingleEnd = false;
+      let returnShadowTimer = null;
+      let turnables = [];
+      let maxStep = 0;
+      let backgroundPrefetchStopped = false;
+      let loadGeneration = 0;
+      let pickerPrefetchSessionId = 0;
+
+      // PDF.js のページ描画を直列化して競合を防ぐキュー
+      let renderQueueChain = Promise.resolve();
+      const highResQueue = [];
+      let highResWorkerRunning = false;
+
+      let zoomScale = 1;
+      let panX = 0;
+      let panY = 0;
+      let rollDeg = 0;
+      let manualOverrideActive = false;
+      let lastObservedOrientation = getOrientationSnapshot();
+      let hoverRotateX = 0;
+      let hoverRotateY = 0;
+      let isPointerInside = false;
+
+      let isDragging = false;
+      let dragMoved = false;
+      let dragStartX = 0;
+      let dragStartY = 0;
+      let panStartX = 0;
+      let panStartY = 0;
+
+      let pinchStartDist = 0;
+      let pinchStartZoom = 1;
+      let pinchMidX = 0;
+      let pinchMidY = 0;
+      let suppressClickOnce = false;
+
+      function normalizeDeg(deg) {
+        return ((Math.round(deg) % 360) + 360) % 360;
+      }
+
+      function updateRotateButtonLabel() {
+        const deg = normalizeDeg(rollDeg);
+        if (rotateBtn) {
+          rotateBtn.textContent = `↻ 回転 (${deg}°)`;
+          rotateBtn.classList.toggle('is-rotated', deg !== 0);
+        }
+      }
+
+      function setRollAngle(deg, smooth = true) {
+        rollDeg = normalizeDeg(deg);
+        updateRotateButtonLabel();
+        applyBodyTransform(smooth);
+      }
+
+      function screenDirToLocalHoverAxes(sx, sy, deg) {
+        const d = normalizeDeg(deg);
+        if (d === 90) return { lx: sy, ly: -sx };
+        if (d === 180) return { lx: -sx, ly: -sy };
+        if (d === 270) return { lx: -sy, ly: sx };
+        return { lx: sx, ly: sy };
+      }
+
+      function handlePossibleOrientationChange() {
+        const nextSnap = getOrientationSnapshot();
+        const angleChanged =
+          nextSnap.angle !== null &&
+          lastObservedOrientation.angle !== null &&
+          nextSnap.angle !== lastObservedOrientation.angle;
+        const aspectChanged =
+          nextSnap.aspectMode !== 'unknown' &&
+          lastObservedOrientation.aspectMode !== 'unknown' &&
+          nextSnap.aspectMode !== lastObservedOrientation.aspectMode;
+
+        const changed = angleChanged || aspectChanged;
+        lastObservedOrientation = nextSnap;
+
+        if (!changed || !isTouchDevice()) return;
+
+        manualOverrideActive = false;
+        if (angleChanged && nextSnap.angle !== null) {
+          setRollAngle(nextSnap.angle, true);
+        } else {
+          setRollAngle(rollDeg + 90, true);
+        }
+      }
+
+      function getActiveTotalPages() {
+        return isHowtoMode ? howtoTotalPages : totalPdfPages;
+      }
+
+      function syncHowtoButtonState() {
+        howtoBtn?.classList.toggle('is-active', isHowtoMode);
+      }
+
+      function clampZoom(val) {
+        const rounded = Math.round(val * 100) / 100;
+        return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, rounded));
+      }
+
+      function clampPan(targetX, targetY, scale = zoomScale) {
+        if (scale <= 1.001) {
+          return { x: 0, y: 0 };
+        }
+
+        const bodyRect = bookBody.getBoundingClientRect();
+        const rootRect = root.getBoundingClientRect();
+        const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+        const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+
+        const baseW = bodyRect.width / (scale || 1) || 240;
+        const baseH = bodyRect.height / (scale || 1) || 170;
+        const scaledW = baseW * scale;
+        const scaledH = baseH * scale;
+
+        const keepX = Math.max(60, Math.min(scaledW * 0.35, vw * 0.4));
+        const keepY = Math.max(50, Math.min(scaledH * 0.35, vh * 0.35));
+
+        const maxOffsetX = Math.max(
+          0,
+          Math.min(
+            Math.max(rootRect.width * 0.65, vw * 0.5),
+            (scaledW + vw) * 0.5 - keepX
+          )
+        );
+        const maxOffsetY = Math.max(
+          0,
+          Math.min(
+            Math.max(rootRect.height * 0.75, vh * 0.5),
+            (scaledH + vh) * 0.5 - keepY
+          )
+        );
+
+        return {
+          x: Math.min(maxOffsetX, Math.max(-maxOffsetX, targetX)),
+          y: Math.min(maxOffsetY, Math.max(-maxOffsetY, targetY))
+        };
+      }
+
+      function applyClampedPan() {
+        const clamped = clampPan(panX, panY, zoomScale);
+        panX = clamped.x;
+        panY = clamped.y;
+      }
+
+      function syncZoomClasses() {
+        bookBody.classList.toggle('is-zoomed', zoomScale > 1.001);
+        bookBody.classList.toggle('is-panning', isDragging);
+      }
+
+      function updateZoomLabel() {
+        if (zoomResetBtn) {
+          zoomResetBtn.textContent = `${Math.round(zoomScale * 100)}%`;
+        }
+        syncZoomClasses();
+      }
+
+      function getBaseOpenShiftPercent() {
+        if (currentStep === 0) return 0;
+        return isEvenSingleEnd() ? 100 : 50;
+      }
+
+      function getRotatedOpenShiftPercent(deg) {
+        const s = getBaseOpenShiftPercent();
+        if (s === 0) return { xPct: 0, yPct: 0 };
+        const d = normalizeDeg(deg);
+        if (d === 90) return { xPct: 0, yPct: s };
+        if (d === 180) return { xPct: -s, yPct: 0 };
+        if (d === 270) return { xPct: 0, yPct: -s };
+        return { xPct: s, yPct: 0 };
+      }
+
+      function applyBodyTransform(smooth = true) {
+        applyClampedPan();
+
+        if (!smooth) {
+          bookBody.classList.add('is-hovering');
+        } else if (!isPointerInside && pinchStartDist === 0 && !isDragging) {
+          bookBody.classList.remove('is-hovering');
+        }
+
+        const deg = normalizeDeg(rollDeg);
+        const { xPct, yPct } = getRotatedOpenShiftPercent(deg);
+        const xExpr = xPct !== 0 ? `calc(${xPct}% + ${panX.toFixed(1)}px)` : `${panX.toFixed(1)}px`;
+        const yExpr = yPct !== 0 ? `calc(${yPct}% + ${panY.toFixed(1)}px)` : `${panY.toFixed(1)}px`;
+        const translatePart = `translate3d(${xExpr}, ${yExpr}, 0px)`;
+        const rollPart = deg !== 0 ? ` rotateZ(${deg}deg)` : '';
+
+        if (currentStep === 0) {
+          const rx = (isPointerInside && !isDragging) ? hoverRotateX : 0;
+          const ry = (isPointerInside && !isDragging) ? hoverRotateY : 0;
+          const hoverBoost = (isPointerInside && !isDragging) ? 1.03 : 1;
+          bookBody.style.transform = `${translatePart}${rollPart} rotateX(${rx}deg) rotateY(${ry}deg) scale(${(zoomScale * hoverBoost).toFixed(4)})`;
+        } else {
+          const baseRx = (isPointerInside && !isDragging) ? hoverRotateX : 1.5;
+          const baseRy = (isPointerInside && !isDragging) ? hoverRotateY : 0;
+          const hoverBoost = (isPointerInside && !isDragging) ? 1.015 : 1;
+          bookBody.style.transform = `${translatePart}${rollPart} rotateX(${baseRx}deg) rotateY(${baseRy}deg) scale(${(zoomScale * hoverBoost).toFixed(4)})`;
+        }
+      }
+
+      function setZoomAtPoint(nextScale, clientX, clientY, smooth = false) {
+        const clampedNext = clampZoom(nextScale);
+        if (clampedNext === zoomScale) return;
+
+        if (Math.abs(clampedNext - 1) < 0.001) {
+          zoomScale = 1;
+          panX = 0;
+          panY = 0;
+          updateZoomLabel();
+          applyBodyTransform(smooth);
+          return;
+        }
+
+        const prevScale = zoomScale;
+        const rect = bookBody.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0 && typeof clientX === 'number' && typeof clientY === 'number') {
+          const centerX = rect.left + rect.width / 2;
+          const centerY = rect.top + rect.height / 2;
+          const ratio = clampedNext / prevScale;
+          const nextPanX = (clientX - centerX) * (1 - ratio) + panX * ratio;
+          const nextPanY = (clientY - centerY) * (1 - ratio) + panY * ratio;
+          const clamped = clampPan(nextPanX, nextPanY, clampedNext);
+          panX = clamped.x;
+          panY = clamped.y;
+        }
+
+        zoomScale = clampedNext;
+        updateZoomLabel();
+        applyBodyTransform(smooth);
+      }
+
+      function setZoom(nextScale, smooth = false) {
+        const rect = bookBody.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        setZoomAtPoint(nextScale, cx, cy, smooth);
+      }
+
+      function getPreLastPageNum() {
+        const total = getActiveTotalPages();
+        if (!total) return null;
+        return Math.max(1, total - 1);
+      }
+
+      function applyBoardArtwork(boardEl, srcUrl, altText) {
+        if (!boardEl || !srcUrl) return;
+        let img = boardEl.querySelector('img');
+        if (!img) {
+          img = document.createElement('img');
+          boardEl.innerHTML = '';
+          boardEl.appendChild(img);
+        }
+        img.src = srcUrl;
+        img.alt = altText;
+      }
+
+      function clearBoardArtwork(boardEl) {
+        if (!boardEl) return;
+        boardEl.innerHTML = '';
+      }
+
+      function syncBoardImagesFromCache() {
+        const total = getActiveTotalPages();
+        if (!total) return;
+
+        const preLastPage = getPreLastPageNum();
+        if (preLastPage && imageCache.has(preLastPage)) {
+          applyBoardArtwork(
+            frontBoardEl,
+            imageCache.get(preLastPage).url,
+            `${preLastPage}ページ目（表紙下地）`
+          );
+        }
+
+        if (total >= 2 && imageCache.has(2)) {
+          applyBoardArtwork(
+            backCoverEl,
+            imageCache.get(2).url,
+            '2ページ目（裏表紙下地）'
+          );
+        }
+      }
+
+      function syncLeaves() {
+        turnables = Array.from(root.querySelectorAll('.ibook-turnable')).reverse();
+        maxStep = turnables.length;
+        if (currentStep > maxStep) currentStep = 0;
+        updateBookView();
+      }
+
+      function isEvenSingleEnd() {
+        const total = getActiveTotalPages();
+        return (
+          total > 0 &&
+          total % 2 === 0 &&
+          currentStep === maxStep
+        );
+      }
+
+      function getPriorityPageNumbers() {
+        const total = getActiveTotalPages();
+        if (!total) return [];
+        if (currentStep === 0) return [1, 2];
+
+        const approxPage = 1 + currentStep * 2;
+        const candidates = [];
+        for (let p = Math.max(1, approxPage - 1); p <= Math.min(total, approxPage + 2); p++) {
+          candidates.push(p);
+        }
+        return candidates;
+      }
+
+      function evictExcessCache() {
+        if (isHowtoMode) return;
+        const preLastPage = getPreLastPageNum();
+        const protectedSet = new Set([
+          ...pinnedPages,
+          ...(preLastPage ? [preLastPage] : []),
+          ...getPriorityPageNumbers()
+        ]);
+        const bodyCachedKeys = Array.from(imageCache.keys()).filter((p) => !protectedSet.has(p));
+
+        while (bodyCachedKeys.length > maxCachedBodyPages) {
+          const oldestPage = bodyCachedKeys.shift();
+          imageCache.delete(oldestPage);
+          resetPageFaceToPlaceholder(bookBody, oldestPage);
+        }
+      }
+
+      function enqueueRenderJob(fn) {
+        const job = renderQueueChain.then(fn, fn);
+        renderQueueChain = job.catch(() => {});
+        return job;
+      }
+
+      function scheduleHighResUpgrade(pageNum, gen) {
+        if (!pdfDoc || isHowtoMode || gen !== loadGeneration) return;
+        const entry = imageCache.get(pageNum);
+        if (entry?.highRes) return;
+        if (highResQueue.some((item) => item.pageNum === pageNum && item.gen === gen)) return;
+
+        highResQueue.push({ pageNum, gen });
+        drainHighResQueue();
+      }
+
+      async function drainHighResQueue() {
+        if (highResWorkerRunning) return;
+        highResWorkerRunning = true;
+
+        try {
+          while (highResQueue.length > 0) {
+            const next = highResQueue.shift();
+            if (!next) continue;
+            const { pageNum, gen } = next;
+            if (!pdfDoc || isHowtoMode || gen !== loadGeneration || pageNum < 1 || pageNum > totalPdfPages) continue;
+
+            const entry = imageCache.get(pageNum);
+            if (entry?.highRes) continue;
+
+            await enqueueRenderJob(async () => {
+              if (!pdfDoc || isHowtoMode || gen !== loadGeneration) return;
+              const current = imageCache.get(pageNum);
+              if (current?.highRes) return;
+              const hqUrl = await renderPdfPageToDataUrl(pdfDoc, pageNum, FINAL_RENDER_CONFIG);
+              if (gen !== loadGeneration || !hqUrl) return;
+              imageCache.set(pageNum, { url: hqUrl, highRes: true });
+              applyImageToPageFaces(bookBody, pageNum, hqUrl, `${pageNum}ページ目`);
+              syncBoardImagesFromCache();
+            });
+          }
+        } finally {
+          highResWorkerRunning = false;
+        }
+      }
+
+      async function ensurePageRendered(pageNum, gen = loadGeneration, { upgradeHighRes = true } = {}) {
+        if (!pdfDoc || isHowtoMode || gen !== loadGeneration || pageNum < 1 || pageNum > totalPdfPages) return null;
+
+        const existing = imageCache.get(pageNum);
+        if (existing?.url) {
+          imageCache.delete(pageNum);
+          imageCache.set(pageNum, existing);
+          applyImageToPageFaces(bookBody, pageNum, existing.url, `${pageNum}ページ目`);
+          syncBoardImagesFromCache();
+          if (upgradeHighRes && !existing.highRes) {
+            scheduleHighResUpgrade(pageNum, gen);
+          }
+          return existing.url;
+        }
+
+        const draftUrl = await enqueueRenderJob(async () => {
+          if (!pdfDoc || isHowtoMode || gen !== loadGeneration) return null;
+          const recheck = imageCache.get(pageNum);
+          if (recheck?.url) return recheck.url;
+          return renderPdfPageToDataUrl(pdfDoc, pageNum, DRAFT_RENDER_CONFIG);
+        });
+
+        if (gen !== loadGeneration || !draftUrl) return null;
+
+        const currentEntry = imageCache.get(pageNum);
+        if (!currentEntry?.highRes) {
+          imageCache.set(pageNum, { url: draftUrl, highRes: false });
+          applyImageToPageFaces(bookBody, pageNum, draftUrl, `${pageNum}ページ目`);
+          syncBoardImagesFromCache();
+          evictExcessCache();
+        }
+
+        if (upgradeHighRes) {
+          scheduleHighResUpgrade(pageNum, gen);
+        }
+
+        return imageCache.get(pageNum)?.url || draftUrl;
+      }
+
+      async function prefetchPriorityPages() {
+        if (!pdfDoc || isHowtoMode) return;
+        const gen = loadGeneration;
+        const targets = getPriorityPageNumbers();
+        for (const p of targets) {
+          if (gen !== loadGeneration) return;
+          await ensurePageRendered(p, gen, { upgradeHighRes: true });
+        }
+      }
+
+      function startBackgroundPrefetch(gen) {
+        if (!pdfDoc || isHowtoMode || totalPdfPages <= 1) return;
+
+        let nextPage = 2;
+        const stepPrefetch = async () => {
+          if (backgroundPrefetchStopped || isHowtoMode || gen !== loadGeneration || !pdfDoc) return;
+
+          const priority = getPriorityPageNumbers();
+          for (const p of priority) {
+            if (gen !== loadGeneration) return;
+            if (!imageCache.has(p)) {
+              await ensurePageRendered(p, gen, { upgradeHighRes: true });
+            } else if (!imageCache.get(p)?.highRes) {
+              scheduleHighResUpgrade(p, gen);
+            }
+          }
+
+          while (nextPage <= totalPdfPages && imageCache.has(nextPage)) {
+            nextPage++;
+          }
+
+          if (nextPage <= totalPdfPages && gen === loadGeneration) {
+            const currentTarget = nextPage++;
+            await ensurePageRendered(currentTarget, gen, { upgradeHighRes: true });
+
+            if ('requestIdleCallback' in window) {
+              window.requestIdleCallback(() => {
+                setTimeout(stepPrefetch, 220);
+              }, { timeout: 1800 });
+            } else {
+              setTimeout(stepPrefetch, 250);
+            }
+          }
+        };
+
+        if ('requestIdleCallback' in window) {
+          window.requestIdleCallback(() => setTimeout(stepPrefetch, 250), { timeout: 1200 });
+        } else {
+          setTimeout(stepPrefetch, 300);
+        }
+      }
+
+      async function showHowtoBook() {
+        const gen = ++loadGeneration;
+        backgroundPrefetchStopped = true;
+        highResQueue.length = 0;
+        if (pdfDoc && typeof pdfDoc.destroy === 'function') {
+          try { await pdfDoc.destroy(); } catch (_) {}
+        }
+        pdfDoc = null;
+        totalPdfPages = 0;
+        imageCache.clear();
+        currentStep = 0;
+        prevStep = 0;
+        wasSingleEnd = false;
+        clearTimeout(returnShadowTimer);
+        bookBody.classList.remove('is-returning-from-end');
+        clearBoardArtwork(frontBoardEl);
+        clearBoardArtwork(backCoverEl);
+
+        if (statusEl) {
+          delete statusEl.dataset.error;
+          statusEl.textContent = '';
+        }
+
+        if (!Array.isArray(HOWTO_PAGES) || HOWTO_PAGES.length === 0) {
+          isHowtoMode = false;
+          howtoTotalPages = 0;
+          syncHowtoButtonState();
+          buildSkeletonPages(bookBody, 0);
+          syncLeaves();
+          return;
+        }
+
+        isHowtoMode = true;
+        howtoTotalPages = HOWTO_PAGES.length;
+        syncHowtoButtonState();
+
+        buildSkeletonPages(bookBody, howtoTotalPages);
+        syncLeaves();
+
+        HOWTO_PAGES.forEach((page, idx) => {
+          if (gen !== loadGeneration) return;
+          const pageNum = idx + 1;
+          imageCache.set(pageNum, { url: page.src, highRes: true });
+          applyImageToPageFaces(bookBody, pageNum, page.src, page.alt || `使い方 ${pageNum}ページ目`);
+        });
+
+        syncBoardImagesFromCache();
+      }
+
+      async function loadPdfSource(source, label) {
+        const gen = ++loadGeneration;
+        backgroundPrefetchStopped = true;
+        highResQueue.length = 0;
+        if (pdfDoc && typeof pdfDoc.destroy === 'function') {
+          try { await pdfDoc.destroy(); } catch (_) {}
+        }
+        pdfDoc = null;
+        totalPdfPages = 0;
+        isHowtoMode = false;
+        howtoTotalPages = 0;
+        syncHowtoButtonState();
+        imageCache.clear();
+        currentStep = 0;
+        prevStep = 0;
+        wasSingleEnd = false;
+        clearTimeout(returnShadowTimer);
+        bookBody.classList.remove('is-returning-from-end');
+        clearBoardArtwork(frontBoardEl);
+        clearBoardArtwork(backCoverEl);
+        backgroundPrefetchStopped = false;
+
+        const isBinary = source instanceof Uint8Array || ArrayBuffer.isView(source);
+
+        if (statusEl) {
+          delete statusEl.dataset.error;
+          statusEl.textContent = `読み込み中 (${label})...`;
+        }
+
+        try {
+          const pdfjsLib = await getPdfjsLib();
+          if (gen !== loadGeneration) return;
+
+          let params;
+          if (isBinary) {
+            const srcView = source instanceof Uint8Array
+              ? source
+              : new Uint8Array(source.buffer, source.byteOffset, source.byteLength);
+            if (srcView.byteLength < 4) {
+              throw new Error('PDF バイナリが空です');
+            }
+            const freshCopy = new Uint8Array(srcView.byteLength);
+            freshCopy.set(srcView);
+            params = { data: freshCopy, isEvalSupported: false, stopAtErrors: false };
+          } else {
+            params = { url: source, isEvalSupported: false, stopAtErrors: false };
+          }
+
+          const loadingTask = pdfjsLib.getDocument(params);
+          const loadedDoc = await loadingTask.promise;
+          if (gen !== loadGeneration) {
+            loadedDoc.destroy?.();
+            return;
+          }
+
+          pdfDoc = loadedDoc;
+          totalPdfPages = pdfDoc.numPages;
+
+          buildSkeletonPages(bookBody, totalPdfPages);
+          syncLeaves();
+
+          await ensurePageRendered(1, gen, { upgradeHighRes: true });
+          if (statusEl && gen === loadGeneration) statusEl.textContent = '';
+
+          if (gen !== loadGeneration) return;
+
+          startBackgroundPrefetch(gen);
+        } catch (err) {
+          console.error('PDF読み込みエラー:', err);
+          if (statusEl && gen === loadGeneration) {
+            statusEl.dataset.error = '1';
+            statusEl.textContent = formatPdfError(err, label, isBinary);
+          }
+        }
+      }
+
+      function computeLeafZIndex(leaf, index, singleEnd, isFlipped) {
+        if (singleEnd && leaf.classList.contains('ibook-leaf--last-even') && isFlipped) {
+          return 120;
+        }
+        if (isFlipped) {
+          return 20 + index;
+        }
+        return 60 + (maxStep - index);
+      }
+
+      function updateBookView() {
+        const singleEnd = isEvenSingleEnd();
+        const isGoingBackward = currentStep < prevStep;
+        const returningFromEnd = wasSingleEnd && !singleEnd && currentStep > 0;
+
+        clearTimeout(returnShadowTimer);
+        if (returningFromEnd) {
+          bookBody.classList.add('is-returning-from-end');
+          returnShadowTimer = setTimeout(() => {
+            bookBody.classList.remove('is-returning-from-end');
+          }, 950);
+        } else if (singleEnd || currentStep === 0) {
+          bookBody.classList.remove('is-returning-from-end');
+        }
+
+        bookBody.classList.toggle('is-even-single-end', singleEnd);
+        bookBody.classList.toggle('is-closing', currentStep === 0 && prevStep > 0);
+        bookBody.classList.remove('is-hovering');
+
+        if (currentStep === 0) {
+          bookBody.classList.remove('is-open');
+        } else {
+          bookBody.classList.add('is-open');
+        }
+        applyBodyTransform(true);
+
+        turnables.forEach((leaf, index) => {
+          const hideAtEnd = singleEnd && index === 0;
+          leaf.classList.toggle('is-hidden-at-end', hideAtEnd);
+
+          const isFlipped = index < currentStep;
+          const wasFlipped = index < prevStep;
+
+          leaf.style.transform = '';
+
+          if (isFlipped) {
+            leaf.classList.add('is-flipped');
+          } else {
+            leaf.classList.remove('is-flipped');
+          }
+
+          let zIdx = computeLeafZIndex(leaf, index, singleEnd, isFlipped);
+          if (isGoingBackward && wasFlipped && !isFlipped) {
+            zIdx = 90 + (maxStep - index);
+          }
+          leaf.style.zIndex = String(zIdx);
+        });
+
+        prevStep = currentStep;
+        wasSingleEnd = singleEnd;
+
+        if (pdfDoc && !isHowtoMode) {
+          prefetchPriorityPages();
+        }
+      }
+
+      syncLeaves();
+      updateZoomLabel();
+      updateRotateButtonLabel();
+
+      rotateBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        manualOverrideActive = true;
+        setRollAngle(rollDeg + 90, true);
+      });
+
+      howtoBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showHowtoBook();
+      });
+
+      zoomInBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setZoom(zoomScale + ZOOM_STEP, true);
+      });
+
+      zoomOutBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setZoom(zoomScale - ZOOM_STEP, true);
+      });
+
+      zoomResetBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        manualOverrideActive = false;
+        setZoom(1, true);
+      });
+
+      root.addEventListener('wheel', (e) => {
+        if (Math.abs(e.deltaY) < 1) return;
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? ZOOM_STEP * 0.65 : -ZOOM_STEP * 0.65;
+        setZoomAtPoint(zoomScale + delta, e.clientX, e.clientY, false);
+      }, { passive: false });
+
+      bookBody.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || zoomScale <= 1.001) return;
+        isDragging = true;
+        dragMoved = false;
+        dragStartX = e.clientX;
+        dragStartY = e.clientY;
+        panStartX = panX;
+        panStartY = panY;
+        syncZoomClasses();
+        applyBodyTransform(false);
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (isDragging) {
+          const dxScreen = e.clientX - dragStartX;
+          const dyScreen = e.clientY - dragStartY;
+          if (Math.hypot(dxScreen, dyScreen) > 4) {
+            dragMoved = true;
+          }
+          const clamped = clampPan(panStartX + dxScreen, panStartY + dyScreen, zoomScale);
+          panX = clamped.x;
+          panY = clamped.y;
+          applyBodyTransform(false);
+          return;
+        }
+
+        if (pinchStartDist > 0) return;
+        const rect = root.getBoundingClientRect();
+        const bodyRect = bookBody.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0 || bodyRect.height === 0) return;
+
+        const insideRoot =
+          e.clientX >= rect.left &&
+          e.clientX <= rect.right &&
+          e.clientY >= rect.top &&
+          e.clientY <= rect.bottom;
+
+        const insideBelowBook =
+          zoomScale <= 1.001 &&
+          e.clientX >= Math.min(rect.left, bodyRect.left - 80) &&
+          e.clientX <= Math.max(rect.right, bodyRect.right + 80) &&
+          e.clientY >= bodyRect.bottom - 10 &&
+          e.clientY <= bodyRect.bottom + 320;
+
+        if (!insideRoot && !insideBelowBook) {
+          if (isPointerInside) {
+            isPointerInside = false;
+            hoverRotateX = 0;
+            hoverRotateY = 0;
+            bookBody.classList.remove('is-hovering');
+            applyBodyTransform(true);
+          }
+          return;
+        }
+
+        isPointerInside = true;
+        bookBody.classList.add('is-hovering');
+
+        const rawNormX = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width - 0.5) * 2));
+        const centerY = bodyRect.top + bodyRect.height / 2;
+        const spanY = Math.max(100, Math.min(rect.height * 0.52, 280));
+        const rawNormY = Math.max(-1, Math.min(1, (e.clientY - centerY) / spanY));
+
+        const { lx: normX, ly: normY } = screenDirToLocalHoverAxes(rawNormX, rawNormY, rollDeg);
+        const downFactor = normY > 0 ? (currentStep === 0 ? 1.15 : 1.0) : 1;
+
+        if (currentStep === 0) {
+          hoverRotateY = normX * 22;
+          hoverRotateX = -normY * 16 * downFactor;
+        } else {
+          hoverRotateY = normX * 9;
+          hoverRotateX = -normY * 8.5 * downFactor + 1.5;
+        }
+        applyBodyTransform(false);
+      });
+
+      window.addEventListener('mouseup', () => {
+        if (!isDragging) return;
+        isDragging = false;
+        syncZoomClasses();
+        if (dragMoved) {
+          suppressClickOnce = true;
+          setTimeout(() => {
+            suppressClickOnce = false;
+          }, 80);
+        }
+        applyBodyTransform(!isPointerInside);
+      });
+
+      function getTouchDistance(t1, t2) {
+        const dx = t1.clientX - t2.clientX;
+        const dy = t1.clientY - t2.clientY;
+        return Math.hypot(dx, dy);
+      }
+
+      function getTouchMidpoint(t1, t2) {
+        return {
+          x: (t1.clientX + t2.clientX) / 2,
+          y: (t1.clientY + t2.clientY) / 2
+        };
+      }
+
+      bookBody.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 2) {
+          isDragging = false;
+          pinchStartDist = getTouchDistance(e.touches[0], e.touches[1]);
+          pinchStartZoom = zoomScale;
+          const mid = getTouchMidpoint(e.touches[0], e.touches[1]);
+          pinchMidX = mid.x;
+          pinchMidY = mid.y;
+          bookBody.classList.add('is-pinching');
+          syncZoomClasses();
+          suppressClickOnce = true;
+        } else if (e.touches.length === 1 && zoomScale > 1.001) {
+          const t = e.touches[0];
+          isDragging = true;
+          dragMoved = false;
+          dragStartX = t.clientX;
+          dragStartY = t.clientY;
+          panStartX = panX;
+          panStartY = panY;
+          syncZoomClasses();
+        }
+      }, { passive: true });
+
+      bookBody.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 2 && pinchStartDist > 0) {
+          e.preventDefault();
+          const currentDist = getTouchDistance(e.touches[0], e.touches[1]);
+          const mid = getTouchMidpoint(e.touches[0], e.touches[1]);
+          const targetZoom = pinchStartZoom * (currentDist / pinchStartDist);
+          const clampedMidPan = clampPan(
+            panX + (mid.x - pinchMidX),
+            panY + (mid.y - pinchMidY),
+            targetZoom
+          );
+          panX = clampedMidPan.x;
+          panY = clampedMidPan.y;
+          pinchMidX = mid.x;
+          pinchMidY = mid.y;
+          setZoomAtPoint(targetZoom, mid.x, mid.y, false);
+        } else if (e.touches.length === 1 && isDragging && zoomScale > 1.001) {
+          e.preventDefault();
+          const t = e.touches[0];
+          const dxScreen = t.clientX - dragStartX;
+          const dyScreen = t.clientY - dragStartY;
+          if (Math.hypot(dxScreen, dyScreen) > 4) {
+            dragMoved = true;
+          }
+          const clamped = clampPan(panStartX + dxScreen, panStartY + dyScreen, zoomScale);
+          panX = clamped.x;
+          panY = clamped.y;
+          applyBodyTransform(false);
+        }
+      }, { passive: false });
+
+      function endTouch(e) {
+        if (pinchStartDist > 0 && e.touches.length < 2) {
+          pinchStartDist = 0;
+          bookBody.classList.remove('is-pinching');
+          if (e.touches.length === 1 && zoomScale > 1.001) {
+            const t = e.touches[0];
+            isDragging = true;
+            dragStartX = t.clientX;
+            dragStartY = t.clientY;
+            panStartX = panX;
+            panStartY = panY;
+          }
+          syncZoomClasses();
+          applyBodyTransform(true);
+          setTimeout(() => {
+            suppressClickOnce = false;
+          }, 120);
+          return;
+        }
+
+        if (isDragging && e.touches.length === 0) {
+          isDragging = false;
+          syncZoomClasses();
+          if (dragMoved) {
+            suppressClickOnce = true;
+            setTimeout(() => {
+              suppressClickOnce = false;
+            }, 100);
+          }
+          applyBodyTransform(true);
+        }
+      }
+
+      bookBody.addEventListener('touchend', endTouch, { passive: true });
+      bookBody.addEventListener('touchcancel', endTouch, { passive: true });
+
+      window.addEventListener('orientationchange', () => {
+        setTimeout(() => {
+          handlePossibleOrientationChange();
+          applyBodyTransform(false);
+        }, 80);
+      });
+
+      window.addEventListener('resize', () => {
+        handlePossibleOrientationChange();
+        applyBodyTransform(false);
+      });
+
+      root.addEventListener('mouseleave', () => {
+        isPointerInside = false;
+        hoverRotateX = 0;
+        hoverRotateY = 0;
+        bookBody.classList.remove('is-hovering');
+        applyBodyTransform(true);
+      });
+
+      bookBody.addEventListener('click', (e) => {
+        if (suppressClickOnce) {
+          suppressClickOnce = false;
+          return;
+        }
+
+        if (currentStep === 0) {
+          currentStep = 1;
+          updateBookView();
+          return;
+        }
+
+        const rect = bookBody.getBoundingClientRect();
+        const deg = normalizeDeg(rollDeg);
+        let isPrevSide = false;
+        if (deg === 90) {
+          isPrevSide = e.clientY < rect.top;
+        } else if (deg === 270) {
+          isPrevSide = e.clientY > rect.bottom;
+        } else if (deg === 180) {
+          isPrevSide = e.clientX > rect.right;
+        } else {
+          isPrevSide = e.clientX < rect.left;
+        }
+
+        if (isPrevSide) {
+          currentStep = Math.max(0, currentStep - 1);
+        } else {
+          currentStep = currentStep < maxStep ? currentStep + 1 : 0;
+        }
+        updateBookView();
+      });
+
+      bookBody.addEventListener('keydown', (e) => {
+        if (currentStep === 0 && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          currentStep = 1;
+          updateBookView();
+        } else if (currentStep > 0) {
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            currentStep = currentStep < maxStep ? currentStep + 1 : 0;
+            updateBookView();
+          } else if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            currentStep = Math.max(0, currentStep - 1);
+            updateBookView();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            currentStep = 0;
+            updateBookView();
+          }
+        }
+      });
+
+      if (fileInput) {
+        fileInput.addEventListener('change', async () => {
+          const file = fileInput.files?.[0];
+          if (!file) return;
+          const buffer = await file.arrayBuffer();
+          await loadPdfSource(new Uint8Array(buffer), file.name);
+          fileInput.value = '';
+        });
+      }
+
+      let cachedFileList = null;
+      let cachedFileListAt = 0;
+      const LIST_CACHE_TTL_MS = 10 * 60 * 1000;
+
+      async function getCachedPdfList(gasUrl) {
+        const now = Date.now();
+        if (cachedFileList && now - cachedFileListAt < LIST_CACHE_TTL_MS) {
+          return cachedFileList;
+        }
+        const files = await fetchPdfListFromGas(gasUrl);
+        cachedFileList = files;
+        cachedFileListAt = now;
+        return files;
+      }
+
+      function stopPickerPrefetch() {
+        pickerPrefetchSessionId++;
+      }
+
+      function closePickerModal() {
+        stopPickerPrefetch();
+        pickerBackdrop?.classList.remove('is-open');
+      }
+
+      function rememberInMemoryPdf(cacheKey, loaded) {
+        if (!loaded?.bytes || loaded.bytes.byteLength < 4) return;
+        const copyBytes = new Uint8Array(loaded.bytes.byteLength);
+        copyBytes.set(loaded.bytes);
+        fetchedPdfCache.set(cacheKey, {
+          bytes: copyBytes,
+          name: loaded.name || 'drive.pdf'
+        });
+        while (fetchedPdfCache.size > MAX_FETCHED_PDF_CACHE) {
+          const oldestKey = fetchedPdfCache.keys().next().value;
+          fetchedPdfCache.delete(oldestKey);
+        }
+      }
+
+      async function getOrFetchPdfFile(gasUrl, file) {
+        const cacheKey = `${gasUrl}::${file.id}`;
+
+        if (fetchedPdfCache.has(cacheKey)) {
+          const cached = fetchedPdfCache.get(cacheKey);
+          fetchedPdfCache.delete(cacheKey);
+          fetchedPdfCache.set(cacheKey, cached);
+          const freshBytes = new Uint8Array(cached.bytes.byteLength);
+          freshBytes.set(cached.bytes);
+          return { bytes: freshBytes, name: cached.name };
+        }
+
+        if (inflightPdfFetch.has(cacheKey)) {
+          const inflightResult = await inflightPdfFetch.get(cacheKey);
+          const freshBytes = new Uint8Array(inflightResult.bytes.byteLength);
+          freshBytes.set(inflightResult.bytes);
+          return { bytes: freshBytes, name: inflightResult.name };
+        }
+
+        const task = (async () => {
+          try {
+            const loaded = await fetchPdfFileFromGas(gasUrl, file.id);
+            rememberInMemoryPdf(cacheKey, loaded);
+            return loaded;
+          } finally {
+            inflightPdfFetch.delete(cacheKey);
+          }
+        })();
+
+        inflightPdfFetch.set(cacheKey, task);
+        const result = await task;
+        const freshBytes = new Uint8Array(result.bytes.byteLength);
+        freshBytes.set(result.bytes);
+        return { bytes: freshBytes, name: result.name };
+      }
+
+      async function prefetchTopPdfFiles(files, gasUrl, sessionId) {
+        const limit = Math.min(PREFETCH_TOP_COUNT, files.length);
+        for (let i = 0; i < limit; i++) {
+          if (sessionId !== pickerPrefetchSessionId) return;
+          if (!pickerBackdrop?.classList.contains('is-open')) return;
+
+          const file = files[i];
+          const cacheKey = `${gasUrl}::${file.id}`;
+          if (fetchedPdfCache.has(cacheKey)) continue;
+
+          try {
+            await getOrFetchPdfFile(gasUrl, file);
+          } catch (err) {
+            console.warn(`先読みスキップ (${file.name}):`, err);
+          }
+
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+      }
+
+      function setCardThumbnail(thumbWrap, thumbUrl, altText, fallbackLabel = 'PDF') {
+        if (!thumbWrap) return;
+        thumbWrap.innerHTML = '';
+
+        if (thumbUrl) {
+          const img = document.createElement('img');
+          img.className = 'ibook-picker-thumb-img';
+          img.src = thumbUrl;
+          img.alt = altText;
+          img.loading = 'lazy';
+          img.addEventListener('error', () => {
+            setCardThumbnail(thumbWrap, '', altText, fallbackLabel);
+          }, { once: true });
+          thumbWrap.appendChild(img);
+          return;
+        }
+
+        const ph = document.createElement('div');
+        ph.className = 'ibook-picker-thumb-placeholder';
+        ph.textContent = fallbackLabel;
+        thumbWrap.appendChild(ph);
+      }
+
+      function openPickerModal(files, gasUrl) {
+        if (!pickerBackdrop || !pickerListEl) return;
+        const sessionId = ++pickerPrefetchSessionId;
+        pickerListEl.innerHTML = '';
+
+        files.forEach((file) => {
+          const cardBtn = document.createElement('button');
+          cardBtn.type = 'button';
+          cardBtn.className = 'ibook-picker-card';
+          cardBtn.setAttribute('aria-label', `${file.name} を開く`);
+
+          const thumbWrap = document.createElement('div');
+          thumbWrap.className = 'ibook-picker-thumb-wrap';
+          setCardThumbnail(thumbWrap, file.thumb || '', `${file.name} のサムネイル`, 'PDF');
+
+          const titleEl = document.createElement('span');
+          titleEl.className = 'ibook-picker-title';
+          titleEl.textContent = file.name;
+
+          cardBtn.appendChild(thumbWrap);
+          cardBtn.appendChild(titleEl);
+
+          cardBtn.addEventListener('click', async () => {
+            closePickerModal();
+            if (statusEl) {
+              delete statusEl.dataset.error;
+              statusEl.textContent = `Googleドライブから取得中 (${file.name})...`;
+            }
+            try {
+              const loaded = await getOrFetchPdfFile(gasUrl, file);
+              await loadPdfSource(loaded.bytes, loaded.name);
+            } catch (err) {
+              console.error('GoogleドライブPDF読込エラー:', err);
+              if (statusEl) {
+                statusEl.dataset.error = '1';
+                statusEl.textContent = `Googleドライブ読込失敗: ${err.message}`;
+              }
+            }
+          });
+
+          pickerListEl.appendChild(cardBtn);
+        });
+
+        pickerBackdrop.classList.add('is-open');
+        prefetchTopPdfFiles(files, gasUrl, sessionId);
+      }
+
+      pickerCloseBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closePickerModal();
+      });
+
+      pickerBackdrop?.addEventListener('click', (e) => {
+        if (e.target === pickerBackdrop) {
+          closePickerModal();
+        }
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && pickerBackdrop?.classList.contains('is-open')) {
+          closePickerModal();
+        }
+      });
+
+      gdriveBtn?.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const gasUrl = (root.dataset.gasUrl || GAS_WEB_APP_URL || '').trim();
+        if (!gasUrl || gasUrl.includes('YOUR_DEPLOYMENT_ID')) {
+          if (statusEl) {
+            statusEl.dataset.error = '1';
+            statusEl.textContent = 'GAS ウェブアプリの URL を設定してください';
+          }
+          return;
+        }
+
+        try {
+          if (statusEl) {
+            delete statusEl.dataset.error;
+            statusEl.textContent = 'GoogleドライブのPDF一覧を取得中...';
+          }
+
+          const files = await getCachedPdfList(gasUrl);
+          if (files.length === 0) {
+            throw new Error('フォルダ内にPDFが見つかりません');
+          }
+
+          if (files.length === 1) {
+            if (statusEl) {
+              statusEl.textContent = `Googleドライブから取得中 (${files[0].name})...`;
+            }
+            const loaded = await getOrFetchPdfFile(gasUrl, files[0]);
+            await loadPdfSource(loaded.bytes, loaded.name);
+          } else {
+            if (statusEl) statusEl.textContent = '';
+            openPickerModal(files, gasUrl);
+          }
+        } catch (err) {
+          console.error('Googleドライブ連携エラー:', err);
+          if (statusEl) {
+            statusEl.dataset.error = '1';
+            statusEl.textContent = `Googleドライブ読込失敗: ${err.message}`;
+          }
+        }
+      });
+
+      window.addEventListener('pagehide', () => {
+        stopPickerPrefetch();
+        backgroundPrefetchStopped = true;
+        highResQueue.length = 0;
+        clearTimeout(returnShadowTimer);
+        imageCache.clear();
+        fetchedPdfCache.clear();
+        if (pickerBackdrop && pickerBackdrop.parentElement === document.body) {
+          pickerBackdrop.remove();
+        }
+        if (pdfDoc && typeof pdfDoc.destroy === 'function') {
+          pdfDoc.destroy();
+        }
+      }, { once: true });
+
+      const pdfUrl = root.dataset.pdfSrc?.trim();
+      if (pdfUrl) {
+        loadPdfSource(pdfUrl, pdfUrl);
+      } else if (HOWTO_PAGES.length > 0) {
+        showHowtoBook();
+      }
+    }
+
+    document.querySelectorAll('.ibook-embed[data-ibook]').forEach(initBookInteraction);
+  </script>
+</div>
+
+</body>
+</html>
