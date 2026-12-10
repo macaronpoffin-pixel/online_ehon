@@ -480,9 +480,11 @@
 
     .ibook-embed .ibook-file-label,
     .ibook-embed .ibook-gdrive-btn,
-    .ibook-embed .ibook-howto-btn {
+    .ibook-embed .ibook-howto-btn,
+    .ibook-embed .ibook-rotate-btn {
       display: inline-flex;
       align-items: center;
+      gap: 4px;
       padding: 4px 10px;
       border: 1px solid #cbd5e1;
       border-radius: 6px;
@@ -495,11 +497,13 @@
 
     .ibook-embed .ibook-file-label:hover,
     .ibook-embed .ibook-gdrive-btn:hover,
-    .ibook-embed .ibook-howto-btn:hover {
+    .ibook-embed .ibook-howto-btn:hover,
+    .ibook-embed .ibook-rotate-btn:hover {
       background: #f1f5f9;
     }
 
-    .ibook-embed .ibook-howto-btn.is-active {
+    .ibook-embed .ibook-howto-btn.is-active,
+    .ibook-embed .ibook-rotate-btn.is-rotated {
       background: #0f172a;
       color: #ffffff;
       border-color: #0f172a;
@@ -512,12 +516,13 @@
     @media (max-width: 640px) {
       .ibook-embed {
         --ibook-single-width: 45%;
-        min-height: 75vw;
-        padding-bottom: 220px;
+        min-height: 85vw;
+        padding-top: 88px;
+        padding-bottom: 240px;
       }
 
       .ibook-embed .ibook-toolbar {
-        margin-bottom: 32px;
+        margin-bottom: 48px;
       }
     }
   </style>
@@ -683,6 +688,9 @@
       <button type="button" class="ibook-zoom-reset" aria-label="倍率を100%にリセット">100%</button>
       <button type="button" class="ibook-zoom-btn ibook-zoom-in" aria-label="拡大">+</button>
     </div>
+    <button type="button" class="ibook-rotate-btn" aria-label="本を90度回転">
+      ↻ 回転 (0°)
+    </button>
     <button type="button" class="ibook-howto-btn">
       使い方
     </button>
@@ -957,6 +965,16 @@
       return `PDF読込失敗（${sourceLabel}${detail}）`;
     }
 
+    function isMobilePortraitDevice() {
+      const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+      const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+      const hasTouch =
+        'ontouchstart' in window ||
+        (navigator.maxTouchPoints && navigator.maxTouchPoints > 0) ||
+        window.matchMedia?.('(pointer: coarse)')?.matches;
+      return Boolean(hasTouch && vw > 0 && vh > vw && vw <= 1024);
+    }
+
     function initBookInteraction(root) {
       if (root.dataset.ibookInitialized) return;
       root.dataset.ibookInitialized = 'true';
@@ -965,6 +983,7 @@
       const statusEl = root.querySelector('.ibook-status');
       const frontBoardEl = root.querySelector('.ibook-front-board');
       const backCoverEl = root.querySelector('.ibook-back-cover');
+      const rotateBtn = root.querySelector('.ibook-rotate-btn');
       const howtoBtn = root.querySelector('.ibook-howto-btn');
       const fileInput = root.querySelector('.ibook-file-input');
       const gdriveBtn = root.querySelector('.ibook-gdrive-btn');
@@ -1016,6 +1035,8 @@
       let zoomScale = 1;
       let panX = 0;
       let panY = 0;
+      let rollDeg = isMobilePortraitDevice() ? 90 : 0;
+      let manualRotationLocked = false;
       let hoverRotateX = 0;
       let hoverRotateY = 0;
       let isPointerInside = false;
@@ -1032,6 +1053,35 @@
       let pinchMidX = 0;
       let pinchMidY = 0;
       let suppressClickOnce = false;
+
+      function normalizeDeg(deg) {
+        const mod = ((Math.round(deg) % 360) + 360) % 360;
+        return mod;
+      }
+
+      function updateRotateButtonLabel() {
+        const deg = normalizeDeg(rollDeg);
+        if (rotateBtn) {
+          rotateBtn.textContent = `↻ 回転 (${deg}°)`;
+          rotateBtn.classList.toggle('is-rotated', deg !== 0);
+        }
+      }
+
+      function setRollAngle(deg, smooth = true) {
+        rollDeg = normalizeDeg(deg);
+        updateRotateButtonLabel();
+        applyBodyTransform(smooth);
+      }
+
+      function screenDeltaToLocalPanDelta(dxScreen, dyScreen, deg) {
+        const rad = (normalizeDeg(deg) * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        return {
+          x: dxScreen * cos + dyScreen * sin,
+          y: -dxScreen * sin + dyScreen * cos
+        };
+      }
 
       function getActiveTotalPages() {
         return isHowtoMode ? howtoTotalPages : totalPdfPages;
@@ -1067,14 +1117,14 @@
         const maxOffsetX = Math.max(
           0,
           Math.min(
-            Math.max(rootRect.width * 0.5, vw * 0.45),
+            Math.max(rootRect.width * 0.65, vw * 0.5),
             (scaledW + vw) * 0.5 - keepX
           )
         );
         const maxOffsetY = Math.max(
           0,
           Math.min(
-            Math.max(rootRect.height * 0.65, vh * 0.42),
+            Math.max(rootRect.height * 0.75, vh * 0.5),
             (scaledH + vh) * 0.5 - keepY
           )
         );
@@ -1118,18 +1168,20 @@
         }
 
         const shiftX = getBaseOpenShiftX();
+        const deg = normalizeDeg(rollDeg);
         const translatePart = `translate3d(calc(${shiftX}% + ${panX.toFixed(1)}px), ${panY.toFixed(1)}px, 0px)`;
+        const rollPart = deg !== 0 ? ` rotateZ(${deg}deg)` : '';
 
         if (currentStep === 0) {
           const rx = (isPointerInside && !isDragging) ? hoverRotateX : 0;
           const ry = (isPointerInside && !isDragging) ? hoverRotateY : 0;
           const hoverBoost = (isPointerInside && !isDragging) ? 1.03 : 1;
-          bookBody.style.transform = `${translatePart} rotateX(${rx}deg) rotateY(${ry}deg) scale(${(zoomScale * hoverBoost).toFixed(4)})`;
+          bookBody.style.transform = `${translatePart}${rollPart} rotateX(${rx}deg) rotateY(${ry}deg) scale(${(zoomScale * hoverBoost).toFixed(4)})`;
         } else {
           const baseRx = (isPointerInside && !isDragging) ? hoverRotateX : 1.5;
           const baseRy = (isPointerInside && !isDragging) ? hoverRotateY : 0;
           const hoverBoost = (isPointerInside && !isDragging) ? 1.015 : 1;
-          bookBody.style.transform = `${translatePart} rotateX(${baseRx}deg) rotateY(${baseRy}deg) scale(${(zoomScale * hoverBoost).toFixed(4)})`;
+          bookBody.style.transform = `${translatePart}${rollPart} rotateX(${baseRx}deg) rotateY(${baseRy}deg) scale(${(zoomScale * hoverBoost).toFixed(4)})`;
         }
       }
 
@@ -1152,8 +1204,11 @@
           const centerX = rect.left + rect.width / 2;
           const centerY = rect.top + rect.height / 2;
           const ratio = clampedNext / prevScale;
-          const nextPanX = (clientX - centerX) * (1 - ratio) + panX * ratio;
-          const nextPanY = (clientY - centerY) * (1 - ratio) + panY * ratio;
+          const screenDx = (clientX - centerX) * (1 - ratio);
+          const screenDy = (clientY - centerY) * (1 - ratio);
+          const localDelta = screenDeltaToLocalPanDelta(screenDx, screenDy, rollDeg);
+          const nextPanX = panX * ratio + localDelta.x;
+          const nextPanY = panY * ratio + localDelta.y;
           const clamped = clampPan(nextPanX, nextPanY, clampedNext);
           panX = clamped.x;
           panY = clamped.y;
@@ -1550,6 +1605,13 @@
 
       syncLeaves();
       updateZoomLabel();
+      updateRotateButtonLabel();
+
+      rotateBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        manualRotationLocked = true;
+        setRollAngle(rollDeg + 90, true);
+      });
 
       howtoBtn?.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1568,6 +1630,10 @@
 
       zoomResetBtn?.addEventListener('click', (e) => {
         e.stopPropagation();
+        manualRotationLocked = false;
+        const autoDeg = isMobilePortraitDevice() ? 90 : 0;
+        rollDeg = normalizeDeg(autoDeg);
+        updateRotateButtonLabel();
         setZoom(1, true);
       });
 
@@ -1592,12 +1658,13 @@
 
       window.addEventListener('mousemove', (e) => {
         if (isDragging) {
-          const dx = e.clientX - dragStartX;
-          const dy = e.clientY - dragStartY;
-          if (Math.hypot(dx, dy) > 4) {
+          const dxScreen = e.clientX - dragStartX;
+          const dyScreen = e.clientY - dragStartY;
+          if (Math.hypot(dxScreen, dyScreen) > 4) {
             dragMoved = true;
           }
-          const clamped = clampPan(panStartX + dx, panStartY + dy, zoomScale);
+          const localDelta = screenDeltaToLocalPanDelta(dxScreen, dyScreen, rollDeg);
+          const clamped = clampPan(panStartX + localDelta.x, panStartY + localDelta.y, zoomScale);
           panX = clamped.x;
           panY = clamped.y;
           applyBodyTransform(false);
@@ -1615,7 +1682,6 @@
           e.clientY >= rect.top &&
           e.clientY <= rect.bottom;
 
-        // padding-bottom: 250px に合わせて本の下側余白でも反応を維持する
         const insideBelowBook =
           zoomScale <= 1.001 &&
           e.clientX >= Math.min(rect.left, bodyRect.left - 80) &&
@@ -1642,7 +1708,6 @@
         const spanY = Math.max(100, Math.min(rect.height * 0.52, 280));
         const normY = Math.max(-1, Math.min(1, (e.clientY - centerY) / spanY));
 
-        // normY > 0（下側へ動かしたとき）に上部が手前へ起き上がり大きく見えるよう角度を強める
         const downFactor = normY > 0 ? (currentStep === 0 ? 1.15 : 1.0) : 1;
 
         if (currentStep === 0) {
@@ -1710,9 +1775,10 @@
           const currentDist = getTouchDistance(e.touches[0], e.touches[1]);
           const mid = getTouchMidpoint(e.touches[0], e.touches[1]);
           const targetZoom = pinchStartZoom * (currentDist / pinchStartDist);
+          const localMidDelta = screenDeltaToLocalPanDelta(mid.x - pinchMidX, mid.y - pinchMidY, rollDeg);
           const clampedMidPan = clampPan(
-            panX + (mid.x - pinchMidX),
-            panY + (mid.y - pinchMidY),
+            panX + localMidDelta.x,
+            panY + localMidDelta.y,
             targetZoom
           );
           panX = clampedMidPan.x;
@@ -1723,12 +1789,13 @@
         } else if (e.touches.length === 1 && isDragging && zoomScale > 1.001) {
           e.preventDefault();
           const t = e.touches[0];
-          const dx = t.clientX - dragStartX;
-          const dy = t.clientY - dragStartY;
-          if (Math.hypot(dx, dy) > 4) {
+          const dxScreen = t.clientX - dragStartX;
+          const dyScreen = t.clientY - dragStartY;
+          if (Math.hypot(dxScreen, dyScreen) > 4) {
             dragMoved = true;
           }
-          const clamped = clampPan(panStartX + dx, panStartY + dy, zoomScale);
+          const localDelta = screenDeltaToLocalPanDelta(dxScreen, dyScreen, rollDeg);
+          const clamped = clampPan(panStartX + localDelta.x, panStartY + localDelta.y, zoomScale);
           panX = clamped.x;
           panY = clamped.y;
           applyBodyTransform(false);
@@ -1772,6 +1839,13 @@
       bookBody.addEventListener('touchcancel', endTouch, { passive: true });
 
       window.addEventListener('resize', () => {
+        if (!manualRotationLocked) {
+          const nextAuto = isMobilePortraitDevice() ? 90 : 0;
+          if (normalizeDeg(rollDeg) !== nextAuto) {
+            rollDeg = nextAuto;
+            updateRotateButtonLabel();
+          }
+        }
         applyBodyTransform(false);
       });
 
@@ -1796,7 +1870,19 @@
         }
 
         const rect = bookBody.getBoundingClientRect();
-        if (e.clientX < rect.left) {
+        const deg = normalizeDeg(rollDeg);
+        let isPrevSide = false;
+        if (deg === 90) {
+          isPrevSide = e.clientY < rect.top;
+        } else if (deg === 270) {
+          isPrevSide = e.clientY > rect.bottom;
+        } else if (deg === 180) {
+          isPrevSide = e.clientX > rect.right;
+        } else {
+          isPrevSide = e.clientX < rect.left;
+        }
+
+        if (isPrevSide) {
           currentStep = Math.max(0, currentStep - 1);
         } else {
           currentStep = currentStep < maxStep ? currentStep + 1 : 0;
