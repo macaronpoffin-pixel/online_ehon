@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Embeddable 3D Book Component (Auto Rotate When Unlocked)</title>
+  <title>Embeddable 3D Book Component (Stable Two-Pass)</title>
 </head>
 <body style="margin:0; padding:24px; background:transparent;">
 
@@ -725,6 +725,9 @@
   <script type="module">
     const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbz2aY-tnt9oCRddl80mHW-ctkbd6-vgcxBk1iKnEpriYdV7S0djbSkTl9ee4xtkRDxdNw/exec';
 
+    const DRAFT_RENDER_CONFIG = { targetWidth: 560, quality: 0.72, maxScale: 1.5 };
+    const FINAL_RENDER_CONFIG = { targetWidth: 1280, quality: 0.9, maxScale: 2.2 };
+
     const HOWTO_PAGES = [
       {
         src: 'https://placehold.co/997x705/1e293b/fbbf24?text=HOW+TO+USE%0A1.+Cover',
@@ -763,8 +766,14 @@
       return pdfjsLibPromise;
     }
 
-    function base64ToUint8Array(base64) {
-      const binary = atob(base64);
+    getPdfjsLib().catch(() => {});
+
+    function base64ToUint8ArraySafe(base64) {
+      if (typeof base64 !== 'string' || base64.length === 0) {
+        throw new Error('Base64 データが空です');
+      }
+      const clean = base64.replace(/\s+/g, '');
+      const binary = atob(clean);
       const len = binary.length;
       const bytes = new Uint8Array(len);
       for (let i = 0; i < len; i++) {
@@ -800,38 +809,35 @@
       if (!data.ok || !data.base64) {
         throw new Error(data.error || 'PDFデータの取得に失敗しました');
       }
+      const bytes = base64ToUint8ArraySafe(data.base64);
       return {
-        bytes: base64ToUint8Array(data.base64),
+        bytes,
         name: data.name || 'drive.pdf'
       };
     }
 
-    const sharedCanvas = document.createElement('canvas');
-    const sharedCtx = sharedCanvas.getContext('2d', { alpha: false });
-
-    function releaseSharedCanvas() {
-      sharedCanvas.width = 0;
-      sharedCanvas.height = 0;
-    }
-
-    async function renderPdfPageToDataUrl(pdfDoc, pageNum, targetWidth = 720, quality = 0.8) {
+    // 描画ごとに独立したキャンバスを生成し、非同期競合やゼロクリア事故を防ぐ
+    async function renderPdfPageToDataUrl(pdfDoc, pageNum, config = FINAL_RENDER_CONFIG) {
       const page = await pdfDoc.getPage(pageNum);
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
       try {
         const baseViewport = page.getViewport({ scale: 1 });
-        const scale = Math.min(targetWidth / baseViewport.width, 2);
+        const scale = Math.min(config.targetWidth / baseViewport.width, config.maxScale);
         const viewport = page.getViewport({ scale });
 
-        sharedCanvas.width = Math.max(1, Math.round(viewport.width));
-        sharedCanvas.height = Math.max(1, Math.round(viewport.height));
+        canvas.width = Math.max(1, Math.round(viewport.width));
+        canvas.height = Math.max(1, Math.round(viewport.height));
 
-        sharedCtx.fillStyle = '#ffffff';
-        sharedCtx.fillRect(0, 0, sharedCanvas.width, sharedCanvas.height);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        await page.render({ canvasContext: sharedCtx, viewport }).promise;
-        return sharedCanvas.toDataURL('image/jpeg', quality);
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        return canvas.toDataURL('image/jpeg', config.quality);
       } finally {
         page.cleanup();
-        releaseSharedCanvas();
+        canvas.width = 0;
+        canvas.height = 0;
       }
     }
 
@@ -924,6 +930,7 @@
     }
 
     function applyImageToPageFaces(bookBody, pageNum, srcUrl, altText) {
+      if (!srcUrl) return;
       const faces = bookBody.querySelectorAll(`.ibook-face[data-page-num="${pageNum}"]`);
       faces.forEach((face) => {
         let img = face.querySelector('img');
@@ -948,8 +955,8 @@
       });
     }
 
-    function formatPdfError(err, sourceLabel) {
-      if (window.location.protocol === 'file:') {
+    function formatPdfError(err, sourceLabel, isBinaryData = false) {
+      if (!isBinaryData && window.location.protocol === 'file:') {
         return `file:// では読めない場合があります（ローカルサーバーで開いてください / 対象: ${sourceLabel}）`;
       }
       if (err?.name === 'PasswordException') {
@@ -1021,10 +1028,10 @@
 
       const maxCachedBodyPages = Math.max(6, Number(root.dataset.maxCached) || 24);
       const imageCache = new Map();
-      const renderingInFlight = new Map();
       const pinnedPages = new Set([1, 2]);
       const fetchedPdfCache = new Map();
-      const MAX_FETCHED_PDF_CACHE = 5;
+      const inflightPdfFetch = new Map();
+      const MAX_FETCHED_PDF_CACHE = 6;
       const PREFETCH_TOP_COUNT = 2;
 
       const MIN_ZOOM = 0.6;
@@ -1044,6 +1051,11 @@
       let backgroundPrefetchStopped = false;
       let loadGeneration = 0;
       let pickerPrefetchSessionId = 0;
+
+      // PDF.js のページ描画を直列化して競合を防ぐキュー
+      let renderQueueChain = Promise.resolve();
+      const highResQueue = [];
+      let highResWorkerRunning = false;
 
       let zoomScale = 1;
       let panX = 0;
@@ -1094,7 +1106,6 @@
         return { lx: sx, ly: sy };
       }
 
-      // 回転ロックがオフのときだけ、端末の向き変化を検知して本を回転させる
       function handlePossibleOrientationChange() {
         const nextSnap = getOrientationSnapshot();
         const angleChanged =
@@ -1111,9 +1122,7 @@
 
         if (!changed || !isTouchDevice()) return;
 
-        // 端末の向きが実際に変化した＝回転ロックはかかっていないとみなし、自動回転を有効化
         manualOverrideActive = false;
-
         if (angleChanged && nextSnap.angle !== null) {
           setRollAngle(nextSnap.angle, true);
         } else {
@@ -1280,7 +1289,7 @@
       }
 
       function applyBoardArtwork(boardEl, srcUrl, altText) {
-        if (!boardEl) return;
+        if (!boardEl || !srcUrl) return;
         let img = boardEl.querySelector('img');
         if (!img) {
           img = document.createElement('img');
@@ -1304,7 +1313,7 @@
         if (preLastPage && imageCache.has(preLastPage)) {
           applyBoardArtwork(
             frontBoardEl,
-            imageCache.get(preLastPage),
+            imageCache.get(preLastPage).url,
             `${preLastPage}ページ目（表紙下地）`
           );
         }
@@ -1312,7 +1321,7 @@
         if (total >= 2 && imageCache.has(2)) {
           applyBoardArtwork(
             backCoverEl,
-            imageCache.get(2),
+            imageCache.get(2).url,
             '2ページ目（裏表紙下地）'
           );
         }
@@ -1341,7 +1350,7 @@
 
         const approxPage = 1 + currentStep * 2;
         const candidates = [];
-        for (let p = Math.max(1, approxPage - 2); p <= Math.min(total, approxPage + 3); p++) {
+        for (let p = Math.max(1, approxPage - 1); p <= Math.min(total, approxPage + 2); p++) {
           candidates.push(p);
         }
         return candidates;
@@ -1364,38 +1373,89 @@
         }
       }
 
-      async function ensurePageRendered(pageNum, gen = loadGeneration) {
+      function enqueueRenderJob(fn) {
+        const job = renderQueueChain.then(fn, fn);
+        renderQueueChain = job.catch(() => {});
+        return job;
+      }
+
+      function scheduleHighResUpgrade(pageNum, gen) {
+        if (!pdfDoc || isHowtoMode || gen !== loadGeneration) return;
+        const entry = imageCache.get(pageNum);
+        if (entry?.highRes) return;
+        if (highResQueue.some((item) => item.pageNum === pageNum && item.gen === gen)) return;
+
+        highResQueue.push({ pageNum, gen });
+        drainHighResQueue();
+      }
+
+      async function drainHighResQueue() {
+        if (highResWorkerRunning) return;
+        highResWorkerRunning = true;
+
+        try {
+          while (highResQueue.length > 0) {
+            const next = highResQueue.shift();
+            if (!next) continue;
+            const { pageNum, gen } = next;
+            if (!pdfDoc || isHowtoMode || gen !== loadGeneration || pageNum < 1 || pageNum > totalPdfPages) continue;
+
+            const entry = imageCache.get(pageNum);
+            if (entry?.highRes) continue;
+
+            await enqueueRenderJob(async () => {
+              if (!pdfDoc || isHowtoMode || gen !== loadGeneration) return;
+              const current = imageCache.get(pageNum);
+              if (current?.highRes) return;
+              const hqUrl = await renderPdfPageToDataUrl(pdfDoc, pageNum, FINAL_RENDER_CONFIG);
+              if (gen !== loadGeneration || !hqUrl) return;
+              imageCache.set(pageNum, { url: hqUrl, highRes: true });
+              applyImageToPageFaces(bookBody, pageNum, hqUrl, `${pageNum}ページ目`);
+              syncBoardImagesFromCache();
+            });
+          }
+        } finally {
+          highResWorkerRunning = false;
+        }
+      }
+
+      async function ensurePageRendered(pageNum, gen = loadGeneration, { upgradeHighRes = true } = {}) {
         if (!pdfDoc || isHowtoMode || gen !== loadGeneration || pageNum < 1 || pageNum > totalPdfPages) return null;
 
-        if (imageCache.has(pageNum)) {
-          const cachedUrl = imageCache.get(pageNum);
+        const existing = imageCache.get(pageNum);
+        if (existing?.url) {
           imageCache.delete(pageNum);
-          imageCache.set(pageNum, cachedUrl);
-          applyImageToPageFaces(bookBody, pageNum, cachedUrl, `${pageNum}ページ目`);
+          imageCache.set(pageNum, existing);
+          applyImageToPageFaces(bookBody, pageNum, existing.url, `${pageNum}ページ目`);
           syncBoardImagesFromCache();
-          return cachedUrl;
-        }
-
-        if (renderingInFlight.has(pageNum)) {
-          return renderingInFlight.get(pageNum);
-        }
-
-        const task = (async () => {
-          try {
-            const dataUrl = await renderPdfPageToDataUrl(pdfDoc, pageNum);
-            if (gen !== loadGeneration) return null;
-            imageCache.set(pageNum, dataUrl);
-            applyImageToPageFaces(bookBody, pageNum, dataUrl, `${pageNum}ページ目`);
-            syncBoardImagesFromCache();
-            evictExcessCache();
-            return dataUrl;
-          } finally {
-            renderingInFlight.delete(pageNum);
+          if (upgradeHighRes && !existing.highRes) {
+            scheduleHighResUpgrade(pageNum, gen);
           }
-        })();
+          return existing.url;
+        }
 
-        renderingInFlight.set(pageNum, task);
-        return task;
+        const draftUrl = await enqueueRenderJob(async () => {
+          if (!pdfDoc || isHowtoMode || gen !== loadGeneration) return null;
+          const recheck = imageCache.get(pageNum);
+          if (recheck?.url) return recheck.url;
+          return renderPdfPageToDataUrl(pdfDoc, pageNum, DRAFT_RENDER_CONFIG);
+        });
+
+        if (gen !== loadGeneration || !draftUrl) return null;
+
+        const currentEntry = imageCache.get(pageNum);
+        if (!currentEntry?.highRes) {
+          imageCache.set(pageNum, { url: draftUrl, highRes: false });
+          applyImageToPageFaces(bookBody, pageNum, draftUrl, `${pageNum}ページ目`);
+          syncBoardImagesFromCache();
+          evictExcessCache();
+        }
+
+        if (upgradeHighRes) {
+          scheduleHighResUpgrade(pageNum, gen);
+        }
+
+        return imageCache.get(pageNum)?.url || draftUrl;
       }
 
       async function prefetchPriorityPages() {
@@ -1404,14 +1464,14 @@
         const targets = getPriorityPageNumbers();
         for (const p of targets) {
           if (gen !== loadGeneration) return;
-          await ensurePageRendered(p, gen);
+          await ensurePageRendered(p, gen, { upgradeHighRes: true });
         }
       }
 
       function startBackgroundPrefetch(gen) {
-        if (!pdfDoc || isHowtoMode || totalPdfPages <= 2) return;
+        if (!pdfDoc || isHowtoMode || totalPdfPages <= 1) return;
 
-        let nextPage = 3;
+        let nextPage = 2;
         const stepPrefetch = async () => {
           if (backgroundPrefetchStopped || isHowtoMode || gen !== loadGeneration || !pdfDoc) return;
 
@@ -1419,7 +1479,9 @@
           for (const p of priority) {
             if (gen !== loadGeneration) return;
             if (!imageCache.has(p)) {
-              await ensurePageRendered(p, gen);
+              await ensurePageRendered(p, gen, { upgradeHighRes: true });
+            } else if (!imageCache.get(p)?.highRes) {
+              scheduleHighResUpgrade(p, gen);
             }
           }
 
@@ -1429,45 +1491,35 @@
 
           if (nextPage <= totalPdfPages && gen === loadGeneration) {
             const currentTarget = nextPage++;
-            await ensurePageRendered(currentTarget, gen);
-            if (statusEl && !statusEl.dataset.error && gen === loadGeneration) {
-              statusEl.textContent = `バックグラウンド読み込み: ${Math.min(imageCache.size, totalPdfPages)} / ${totalPdfPages}P`;
-              if (imageCache.size >= totalPdfPages) {
-                setTimeout(() => {
-                  if (!statusEl.dataset.error && gen === loadGeneration) statusEl.textContent = '';
-                }, 1200);
-              }
-            }
+            await ensurePageRendered(currentTarget, gen, { upgradeHighRes: true });
 
             if ('requestIdleCallback' in window) {
               window.requestIdleCallback(() => {
-                setTimeout(stepPrefetch, 180);
-              }, { timeout: 1500 });
+                setTimeout(stepPrefetch, 220);
+              }, { timeout: 1800 });
             } else {
-              setTimeout(stepPrefetch, 220);
+              setTimeout(stepPrefetch, 250);
             }
-          } else if (statusEl && !statusEl.dataset.error && gen === loadGeneration) {
-            statusEl.textContent = '';
           }
         };
 
         if ('requestIdleCallback' in window) {
-          window.requestIdleCallback(() => setTimeout(stepPrefetch, 200), { timeout: 1200 });
+          window.requestIdleCallback(() => setTimeout(stepPrefetch, 250), { timeout: 1200 });
         } else {
-          setTimeout(stepPrefetch, 250);
+          setTimeout(stepPrefetch, 300);
         }
       }
 
       async function showHowtoBook() {
         const gen = ++loadGeneration;
         backgroundPrefetchStopped = true;
+        highResQueue.length = 0;
         if (pdfDoc && typeof pdfDoc.destroy === 'function') {
           try { await pdfDoc.destroy(); } catch (_) {}
         }
         pdfDoc = null;
         totalPdfPages = 0;
         imageCache.clear();
-        renderingInFlight.clear();
         currentStep = 0;
         prevStep = 0;
         wasSingleEnd = false;
@@ -1500,7 +1552,7 @@
         HOWTO_PAGES.forEach((page, idx) => {
           if (gen !== loadGeneration) return;
           const pageNum = idx + 1;
-          imageCache.set(pageNum, page.src);
+          imageCache.set(pageNum, { url: page.src, highRes: true });
           applyImageToPageFaces(bookBody, pageNum, page.src, page.alt || `使い方 ${pageNum}ページ目`);
         });
 
@@ -1510,6 +1562,7 @@
       async function loadPdfSource(source, label) {
         const gen = ++loadGeneration;
         backgroundPrefetchStopped = true;
+        highResQueue.length = 0;
         if (pdfDoc && typeof pdfDoc.destroy === 'function') {
           try { await pdfDoc.destroy(); } catch (_) {}
         }
@@ -1519,7 +1572,6 @@
         howtoTotalPages = 0;
         syncHowtoButtonState();
         imageCache.clear();
-        renderingInFlight.clear();
         currentStep = 0;
         prevStep = 0;
         wasSingleEnd = false;
@@ -1529,18 +1581,31 @@
         clearBoardArtwork(backCoverEl);
         backgroundPrefetchStopped = false;
 
+        const isBinary = source instanceof Uint8Array || ArrayBuffer.isView(source);
+
         if (statusEl) {
           delete statusEl.dataset.error;
-          statusEl.textContent = `表紙を読み込み中 (${label})...`;
+          statusEl.textContent = `読み込み中 (${label})...`;
         }
 
         try {
           const pdfjsLib = await getPdfjsLib();
           if (gen !== loadGeneration) return;
 
-          const params = source instanceof Uint8Array
-            ? { data: source, isEvalSupported: false }
-            : { url: source, isEvalSupported: false };
+          let params;
+          if (isBinary) {
+            const srcView = source instanceof Uint8Array
+              ? source
+              : new Uint8Array(source.buffer, source.byteOffset, source.byteLength);
+            if (srcView.byteLength < 4) {
+              throw new Error('PDF バイナリが空です');
+            }
+            const freshCopy = new Uint8Array(srcView.byteLength);
+            freshCopy.set(srcView);
+            params = { data: freshCopy, isEvalSupported: false, stopAtErrors: false };
+          } else {
+            params = { url: source, isEvalSupported: false, stopAtErrors: false };
+          }
 
           const loadingTask = pdfjsLib.getDocument(params);
           const loadedDoc = await loadingTask.promise;
@@ -1555,31 +1620,17 @@
           buildSkeletonPages(bookBody, totalPdfPages);
           syncLeaves();
 
-          await ensurePageRendered(1, gen);
+          await ensurePageRendered(1, gen, { upgradeHighRes: true });
           if (statusEl && gen === loadGeneration) statusEl.textContent = '';
 
           if (gen !== loadGeneration) return;
 
-          const secondaryPages = [];
-          if (totalPdfPages >= 2) secondaryPages.push(2);
-          const preLastPage = getPreLastPageNum();
-          if (preLastPage && !secondaryPages.includes(preLastPage)) {
-            secondaryPages.push(preLastPage);
-          }
-
-          (async () => {
-            for (const p of secondaryPages) {
-              if (gen !== loadGeneration || !pdfDoc) return;
-              await ensurePageRendered(p, gen);
-            }
-            syncBoardImagesFromCache();
-            startBackgroundPrefetch(gen);
-          })();
+          startBackgroundPrefetch(gen);
         } catch (err) {
           console.error('PDF読み込みエラー:', err);
           if (statusEl && gen === loadGeneration) {
             statusEl.dataset.error = '1';
-            statusEl.textContent = formatPdfError(err, label);
+            statusEl.textContent = formatPdfError(err, label, isBinary);
           }
         }
       }
@@ -1961,6 +2012,7 @@
           if (!file) return;
           const buffer = await file.arrayBuffer();
           await loadPdfSource(new Uint8Array(buffer), file.name);
+          fileInput.value = '';
         });
       }
 
@@ -1988,21 +2040,54 @@
         pickerBackdrop?.classList.remove('is-open');
       }
 
-      async function getOrFetchPdfFile(gasUrl, file) {
-        const cacheKey = `${gasUrl}::${file.id}`;
-        if (fetchedPdfCache.has(cacheKey)) {
-          const cached = fetchedPdfCache.get(cacheKey);
-          fetchedPdfCache.delete(cacheKey);
-          fetchedPdfCache.set(cacheKey, cached);
-          return cached;
-        }
-        const loaded = await fetchPdfFileFromGas(gasUrl, file.id);
-        fetchedPdfCache.set(cacheKey, loaded);
+      function rememberInMemoryPdf(cacheKey, loaded) {
+        if (!loaded?.bytes || loaded.bytes.byteLength < 4) return;
+        const copyBytes = new Uint8Array(loaded.bytes.byteLength);
+        copyBytes.set(loaded.bytes);
+        fetchedPdfCache.set(cacheKey, {
+          bytes: copyBytes,
+          name: loaded.name || 'drive.pdf'
+        });
         while (fetchedPdfCache.size > MAX_FETCHED_PDF_CACHE) {
           const oldestKey = fetchedPdfCache.keys().next().value;
           fetchedPdfCache.delete(oldestKey);
         }
-        return loaded;
+      }
+
+      async function getOrFetchPdfFile(gasUrl, file) {
+        const cacheKey = `${gasUrl}::${file.id}`;
+
+        if (fetchedPdfCache.has(cacheKey)) {
+          const cached = fetchedPdfCache.get(cacheKey);
+          fetchedPdfCache.delete(cacheKey);
+          fetchedPdfCache.set(cacheKey, cached);
+          const freshBytes = new Uint8Array(cached.bytes.byteLength);
+          freshBytes.set(cached.bytes);
+          return { bytes: freshBytes, name: cached.name };
+        }
+
+        if (inflightPdfFetch.has(cacheKey)) {
+          const inflightResult = await inflightPdfFetch.get(cacheKey);
+          const freshBytes = new Uint8Array(inflightResult.bytes.byteLength);
+          freshBytes.set(inflightResult.bytes);
+          return { bytes: freshBytes, name: inflightResult.name };
+        }
+
+        const task = (async () => {
+          try {
+            const loaded = await fetchPdfFileFromGas(gasUrl, file.id);
+            rememberInMemoryPdf(cacheKey, loaded);
+            return loaded;
+          } finally {
+            inflightPdfFetch.delete(cacheKey);
+          }
+        })();
+
+        inflightPdfFetch.set(cacheKey, task);
+        const result = await task;
+        const freshBytes = new Uint8Array(result.bytes.byteLength);
+        freshBytes.set(result.bytes);
+        return { bytes: freshBytes, name: result.name };
       }
 
       async function prefetchTopPdfFiles(files, gasUrl, sessionId) {
@@ -2156,10 +2241,10 @@
       window.addEventListener('pagehide', () => {
         stopPickerPrefetch();
         backgroundPrefetchStopped = true;
+        highResQueue.length = 0;
         clearTimeout(returnShadowTimer);
         imageCache.clear();
         fetchedPdfCache.clear();
-        releaseSharedCanvas();
         if (pickerBackdrop && pickerBackdrop.parentElement === document.body) {
           pickerBackdrop.remove();
         }
