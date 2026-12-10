@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Embeddable 3D Book Component (GAS Drive Integration + 3D How-To)</title>
+  <title>Embeddable 3D Book Component (Auto Rotate When Unlocked)</title>
 </head>
 <body style="margin:0; padding:24px; background:transparent;">
 
@@ -70,7 +70,7 @@
       width: var(--ibook-single-width);
       aspect-ratio: 1.4142 / 1;
       transform-style: preserve-3d;
-      transition: transform 0.18s ease-out;
+      transition: transform 0.22s ease-out;
       cursor: pointer;
       touch-action: manipulation;
       z-index: 10;
@@ -965,14 +965,27 @@
       return `PDF読込失敗（${sourceLabel}${detail}）`;
     }
 
-    function isMobilePortraitDevice() {
-      const vw = window.innerWidth || document.documentElement.clientWidth || 0;
-      const vh = window.innerHeight || document.documentElement.clientHeight || 0;
-      const hasTouch =
+    function isTouchDevice() {
+      return Boolean(
         'ontouchstart' in window ||
         (navigator.maxTouchPoints && navigator.maxTouchPoints > 0) ||
-        window.matchMedia?.('(pointer: coarse)')?.matches;
-      return Boolean(hasTouch && vw > 0 && vh > vw && vw <= 1024);
+        window.matchMedia?.('(pointer: coarse)')?.matches
+      );
+    }
+
+    function getOrientationSnapshot() {
+      const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+      const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+      const aspectMode = vw > 0 && vh > 0 ? (vw > vh ? 'landscape' : 'portrait') : 'unknown';
+
+      let angle = null;
+      if (screen?.orientation && typeof screen.orientation.angle === 'number') {
+        angle = ((Math.round(screen.orientation.angle) % 360) + 360) % 360;
+      } else if (typeof window.orientation === 'number') {
+        angle = ((Math.round(window.orientation) % 360) + 360) % 360;
+      }
+
+      return { angle, aspectMode };
     }
 
     function initBookInteraction(root) {
@@ -1035,8 +1048,9 @@
       let zoomScale = 1;
       let panX = 0;
       let panY = 0;
-      let rollDeg = isMobilePortraitDevice() ? 90 : 0;
-      let manualRotationLocked = false;
+      let rollDeg = 0;
+      let manualOverrideActive = false;
+      let lastObservedOrientation = getOrientationSnapshot();
       let hoverRotateX = 0;
       let hoverRotateY = 0;
       let isPointerInside = false;
@@ -1055,8 +1069,7 @@
       let suppressClickOnce = false;
 
       function normalizeDeg(deg) {
-        const mod = ((Math.round(deg) % 360) + 360) % 360;
-        return mod;
+        return ((Math.round(deg) % 360) + 360) % 360;
       }
 
       function updateRotateButtonLabel() {
@@ -1073,14 +1086,39 @@
         applyBodyTransform(smooth);
       }
 
-      function screenDeltaToLocalPanDelta(dxScreen, dyScreen, deg) {
-        const rad = (normalizeDeg(deg) * Math.PI) / 180;
-        const cos = Math.cos(rad);
-        const sin = Math.sin(rad);
-        return {
-          x: dxScreen * cos + dyScreen * sin,
-          y: -dxScreen * sin + dyScreen * cos
-        };
+      function screenDirToLocalHoverAxes(sx, sy, deg) {
+        const d = normalizeDeg(deg);
+        if (d === 90) return { lx: sy, ly: -sx };
+        if (d === 180) return { lx: -sx, ly: -sy };
+        if (d === 270) return { lx: -sy, ly: sx };
+        return { lx: sx, ly: sy };
+      }
+
+      // 回転ロックがオフのときだけ、端末の向き変化を検知して本を回転させる
+      function handlePossibleOrientationChange() {
+        const nextSnap = getOrientationSnapshot();
+        const angleChanged =
+          nextSnap.angle !== null &&
+          lastObservedOrientation.angle !== null &&
+          nextSnap.angle !== lastObservedOrientation.angle;
+        const aspectChanged =
+          nextSnap.aspectMode !== 'unknown' &&
+          lastObservedOrientation.aspectMode !== 'unknown' &&
+          nextSnap.aspectMode !== lastObservedOrientation.aspectMode;
+
+        const changed = angleChanged || aspectChanged;
+        lastObservedOrientation = nextSnap;
+
+        if (!changed || !isTouchDevice()) return;
+
+        // 端末の向きが実際に変化した＝回転ロックはかかっていないとみなし、自動回転を有効化
+        manualOverrideActive = false;
+
+        if (angleChanged && nextSnap.angle !== null) {
+          setRollAngle(nextSnap.angle, true);
+        } else {
+          setRollAngle(rollDeg + 90, true);
+        }
       }
 
       function getActiveTotalPages() {
@@ -1153,9 +1191,19 @@
         syncZoomClasses();
       }
 
-      function getBaseOpenShiftX() {
+      function getBaseOpenShiftPercent() {
         if (currentStep === 0) return 0;
         return isEvenSingleEnd() ? 100 : 50;
+      }
+
+      function getRotatedOpenShiftPercent(deg) {
+        const s = getBaseOpenShiftPercent();
+        if (s === 0) return { xPct: 0, yPct: 0 };
+        const d = normalizeDeg(deg);
+        if (d === 90) return { xPct: 0, yPct: s };
+        if (d === 180) return { xPct: -s, yPct: 0 };
+        if (d === 270) return { xPct: 0, yPct: -s };
+        return { xPct: s, yPct: 0 };
       }
 
       function applyBodyTransform(smooth = true) {
@@ -1167,9 +1215,11 @@
           bookBody.classList.remove('is-hovering');
         }
 
-        const shiftX = getBaseOpenShiftX();
         const deg = normalizeDeg(rollDeg);
-        const translatePart = `translate3d(calc(${shiftX}% + ${panX.toFixed(1)}px), ${panY.toFixed(1)}px, 0px)`;
+        const { xPct, yPct } = getRotatedOpenShiftPercent(deg);
+        const xExpr = xPct !== 0 ? `calc(${xPct}% + ${panX.toFixed(1)}px)` : `${panX.toFixed(1)}px`;
+        const yExpr = yPct !== 0 ? `calc(${yPct}% + ${panY.toFixed(1)}px)` : `${panY.toFixed(1)}px`;
+        const translatePart = `translate3d(${xExpr}, ${yExpr}, 0px)`;
         const rollPart = deg !== 0 ? ` rotateZ(${deg}deg)` : '';
 
         if (currentStep === 0) {
@@ -1204,11 +1254,8 @@
           const centerX = rect.left + rect.width / 2;
           const centerY = rect.top + rect.height / 2;
           const ratio = clampedNext / prevScale;
-          const screenDx = (clientX - centerX) * (1 - ratio);
-          const screenDy = (clientY - centerY) * (1 - ratio);
-          const localDelta = screenDeltaToLocalPanDelta(screenDx, screenDy, rollDeg);
-          const nextPanX = panX * ratio + localDelta.x;
-          const nextPanY = panY * ratio + localDelta.y;
+          const nextPanX = (clientX - centerX) * (1 - ratio) + panX * ratio;
+          const nextPanY = (clientY - centerY) * (1 - ratio) + panY * ratio;
           const clamped = clampPan(nextPanX, nextPanY, clampedNext);
           panX = clamped.x;
           panY = clamped.y;
@@ -1609,7 +1656,7 @@
 
       rotateBtn?.addEventListener('click', (e) => {
         e.stopPropagation();
-        manualRotationLocked = true;
+        manualOverrideActive = true;
         setRollAngle(rollDeg + 90, true);
       });
 
@@ -1630,10 +1677,7 @@
 
       zoomResetBtn?.addEventListener('click', (e) => {
         e.stopPropagation();
-        manualRotationLocked = false;
-        const autoDeg = isMobilePortraitDevice() ? 90 : 0;
-        rollDeg = normalizeDeg(autoDeg);
-        updateRotateButtonLabel();
+        manualOverrideActive = false;
         setZoom(1, true);
       });
 
@@ -1663,8 +1707,7 @@
           if (Math.hypot(dxScreen, dyScreen) > 4) {
             dragMoved = true;
           }
-          const localDelta = screenDeltaToLocalPanDelta(dxScreen, dyScreen, rollDeg);
-          const clamped = clampPan(panStartX + localDelta.x, panStartY + localDelta.y, zoomScale);
+          const clamped = clampPan(panStartX + dxScreen, panStartY + dyScreen, zoomScale);
           panX = clamped.x;
           panY = clamped.y;
           applyBodyTransform(false);
@@ -1703,11 +1746,12 @@
         isPointerInside = true;
         bookBody.classList.add('is-hovering');
 
-        const normX = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width - 0.5) * 2));
+        const rawNormX = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width - 0.5) * 2));
         const centerY = bodyRect.top + bodyRect.height / 2;
         const spanY = Math.max(100, Math.min(rect.height * 0.52, 280));
-        const normY = Math.max(-1, Math.min(1, (e.clientY - centerY) / spanY));
+        const rawNormY = Math.max(-1, Math.min(1, (e.clientY - centerY) / spanY));
 
+        const { lx: normX, ly: normY } = screenDirToLocalHoverAxes(rawNormX, rawNormY, rollDeg);
         const downFactor = normY > 0 ? (currentStep === 0 ? 1.15 : 1.0) : 1;
 
         if (currentStep === 0) {
@@ -1775,10 +1819,9 @@
           const currentDist = getTouchDistance(e.touches[0], e.touches[1]);
           const mid = getTouchMidpoint(e.touches[0], e.touches[1]);
           const targetZoom = pinchStartZoom * (currentDist / pinchStartDist);
-          const localMidDelta = screenDeltaToLocalPanDelta(mid.x - pinchMidX, mid.y - pinchMidY, rollDeg);
           const clampedMidPan = clampPan(
-            panX + localMidDelta.x,
-            panY + localMidDelta.y,
+            panX + (mid.x - pinchMidX),
+            panY + (mid.y - pinchMidY),
             targetZoom
           );
           panX = clampedMidPan.x;
@@ -1794,8 +1837,7 @@
           if (Math.hypot(dxScreen, dyScreen) > 4) {
             dragMoved = true;
           }
-          const localDelta = screenDeltaToLocalPanDelta(dxScreen, dyScreen, rollDeg);
-          const clamped = clampPan(panStartX + localDelta.x, panStartY + localDelta.y, zoomScale);
+          const clamped = clampPan(panStartX + dxScreen, panStartY + dyScreen, zoomScale);
           panX = clamped.x;
           panY = clamped.y;
           applyBodyTransform(false);
@@ -1838,14 +1880,15 @@
       bookBody.addEventListener('touchend', endTouch, { passive: true });
       bookBody.addEventListener('touchcancel', endTouch, { passive: true });
 
+      window.addEventListener('orientationchange', () => {
+        setTimeout(() => {
+          handlePossibleOrientationChange();
+          applyBodyTransform(false);
+        }, 80);
+      });
+
       window.addEventListener('resize', () => {
-        if (!manualRotationLocked) {
-          const nextAuto = isMobilePortraitDevice() ? 90 : 0;
-          if (normalizeDeg(rollDeg) !== nextAuto) {
-            rollDeg = nextAuto;
-            updateRotateButtonLabel();
-          }
-        }
+        handlePossibleOrientationChange();
         applyBodyTransform(false);
       });
 
