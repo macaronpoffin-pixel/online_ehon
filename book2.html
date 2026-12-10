@@ -43,7 +43,6 @@
       box-sizing: border-box;
     }
 
-    /* 上部コントロールバー（拡大縮小・PDF読み込み・Googleドライブ・ステータス） */
     .ibook-embed .ibook-toolbar {
       order: -1;
       margin-bottom: 26px;
@@ -76,13 +75,11 @@
       cursor: grabbing;
     }
 
-    /* 見開き中：3Dコンテナ自体には box-shadow を付けず、背面ボードで影を表現する */
     .ibook-embed .ibook-body.is-open {
       transition: transform var(--ibook-anim-speed) cubic-bezier(0.25, 1, 0.5, 1);
       box-shadow: none;
     }
 
-    /* 見開き中の右半分・裏表紙ボード（影の受け皿） */
     .ibook-embed .ibook-body::after {
       content: '';
       position: absolute;
@@ -96,39 +93,33 @@
       transition: none;
     }
 
-    /* 通常の見開き開始時 */
     .ibook-embed .ibook-body.is-open:not(.is-even-single-end):not(.is-closing):not(.is-returning-from-end)::after {
       opacity: 1;
       transition: opacity 0.25s ease 0.15s;
     }
 
-    /* 裏表紙から本文へ戻るときは、めくり戻しが終盤になるまで待ってから影を出す */
     .ibook-embed .ibook-body.is-open.is-returning-from-end:not(.is-even-single-end)::after {
       opacity: 1;
       transition: opacity 0.25s ease 0.55s;
     }
 
-    /* 最終ページ到達時や閉じるときは即座に消す */
     .ibook-embed .ibook-body.is-even-single-end::after,
     .ibook-embed .ibook-body.is-closing::after {
       opacity: 0 !important;
       transition: none !important;
     }
 
-    /* 偶数ページ終端（左側ページのみの状態）：見開き用の外側シャドウを消す */
     .ibook-embed .ibook-body.is-even-single-end,
     .ibook-embed .ibook-body.is-even-single-end.is-open {
       box-shadow: none;
     }
 
-    /* マウス移動・パン・ピンチズーム中は遅延なく追従させる */
     .ibook-embed .ibook-body.is-hovering,
     .ibook-embed .ibook-body.is-panning,
     .ibook-embed .ibook-body.is-pinching {
       transition: transform 0.04s linear !important;
     }
 
-    /* 見開き中・偶数ページ終端：右側の小口（fore-edge）を非表示にして右端の線を防ぐ */
     .ibook-embed .ibook-body.is-open .ibook-fore-edge,
     .ibook-embed .ibook-body.is-even-single-end .ibook-fore-edge {
       opacity: 0;
@@ -137,7 +128,6 @@
       transition: opacity 0.2s ease, visibility 0s linear 0.2s;
     }
 
-    /* 表紙用の紺色下地板 */
     .ibook-embed .ibook-front-board {
       position: absolute;
       inset: 0;
@@ -153,7 +143,6 @@
       transition: opacity 0.2s ease, visibility 0s linear 0.2s;
     }
 
-    /* 見開き中や偶数ページ終端では下地板を隠す */
     .ibook-embed .ibook-body.is-open .ibook-front-board,
     .ibook-embed .ibook-body.is-even-single-end .ibook-front-board {
       opacity: 0;
@@ -161,7 +150,6 @@
       transition: opacity 0.15s ease, visibility 0s linear 0.15s;
     }
 
-    /* 最終ページめくり完了時：左側の定位置へ配置して影と紺色の縁を付与 */
     .ibook-embed .ibook-body.is-even-single-end .ibook-back-cover {
       opacity: 1;
       visibility: visible;
@@ -171,7 +159,6 @@
       transition: none;
     }
 
-    /* 最終ページから遡るときは裏表紙を即座に隠して黒い残像・チラつきを防ぐ */
     .ibook-embed .ibook-body:not(.is-even-single-end) .ibook-back-cover {
       opacity: 0;
       visibility: hidden;
@@ -179,7 +166,6 @@
       transition: none;
     }
 
-    /* 左側に移動した裏表紙の左端に紺色の厚み（縁）を配置 */
     .ibook-embed .ibook-body.is-even-single-end .ibook-back-cover::after {
       content: '';
       position: absolute;
@@ -194,7 +180,6 @@
       pointer-events: none;
     }
 
-    /* ページ最後で2ページ目（表紙裏）がはみ出て見えるのを防ぐ */
     .ibook-embed .ibook-body.is-even-single-end .ibook-leaf.is-hidden-at-end {
       opacity: 0;
       pointer-events: none;
@@ -232,7 +217,6 @@
       transition: opacity 0.2s ease 0.35s, visibility 0s linear 0.35s;
     }
 
-    /* 裏表紙ボード：表紙カバーと同じ装丁質感・光沢・綴じ目影を付与 */
     .ibook-embed .ibook-back-cover {
       position: absolute;
       inset: 0;
@@ -266,7 +250,6 @@
       pointer-events: none;
     }
 
-    /* 5ページ目用の紺色 PAGE END 板（クリックで表紙へ戻る） */
     .ibook-embed .ibook-page-end-board {
       width: 100%;
       height: 100%;
@@ -308,7 +291,6 @@
       color: #f8fafc;
     }
 
-    /* 中ページ：表紙と最終ページの「対」に内側から包まれるサイズ */
     .ibook-embed .ibook-leaf {
       position: absolute;
       top: 2px;
@@ -323,13 +305,11 @@
       will-change: transform;
     }
 
-    /* 閉じた状態へ戻す際の同期トランジション */
     .ibook-embed .ibook-body.is-closing .ibook-leaf:not(.ibook-cover) {
       transition: transform var(--ibook-anim-speed) cubic-bezier(0.25, 1, 0.5, 1),
                   box-shadow var(--ibook-anim-speed) cubic-bezier(0.25, 1, 0.5, 1);
     }
 
-    /* 表紙・最終ページ（表紙の対）：中ページを包むフルサイズ装丁 */
     .ibook-embed .ibook-leaf.ibook-cover,
     .ibook-embed .ibook-leaf.ibook-leaf--last-even {
       top: 0;
@@ -342,29 +322,24 @@
                   box-shadow var(--ibook-anim-speed) cubic-bezier(0.25, 1, 0.5, 1);
     }
 
-    /* 見開き中（.ibook-body.is-open）：右側の未めくりページをわずかに手前へ開く */
     .ibook-embed .ibook-body.is-open .ibook-leaf:not(.is-flipped):not(.is-hidden-at-end) {
       transform: rotateY(-10deg);
     }
 
-    /* 通常見開き時のめくり角度（左側ページ） */
     .ibook-embed .ibook-leaf.is-flipped {
       transform: rotateY(-175deg);
     }
 
-    /* 偶数ページ終端の読み終え状態：めくられたページ全体を水平（-180deg）に伏せる */
     .ibook-embed .ibook-body.is-even-single-end .ibook-leaf.is-flipped {
       transform: rotateY(-175deg) !important;
     }
 
-    /* 偶数最終ページを伏せたとき、最前面に重ねつつ表紙と同等のドロップシャドウを付与 */
     .ibook-embed .ibook-leaf.ibook-leaf--last-even.is-flipped {
       transform: rotateY(-180deg) translateZ(2px) !important;
       box-shadow: -14px 20px 36px -8px rgba(0, 0, 0, 0.42),
                   -4px 8px 16px -4px rgba(0, 0, 0, 0.25);
     }
 
-    /* 偶数最終ページから戻る際は translateZ を即座にリセットして中ページとの干渉を防ぐ */
     .ibook-embed .ibook-body:not(.is-even-single-end) .ibook-leaf.ibook-leaf--last-even {
       transform: rotateY(0deg) translateZ(0px);
     }
@@ -387,13 +362,11 @@
       border-radius: inherit;
     }
 
-    /* 表紙面・最終ページ裏面の背景色を不透明にして裏抜け・透過を防ぐ */
     .ibook-embed .ibook-cover .ibook-face--front,
     .ibook-embed .ibook-leaf--last-even .ibook-face--back {
       background-color: #0f172a;
     }
 
-    /* 右側にページがない空の面は透明化 */
     .ibook-embed .ibook-face--empty {
       background: transparent;
       pointer-events: none;
@@ -434,7 +407,6 @@
       border-radius: 6px 1px 1px 6px;
     }
 
-    /* 表紙と最終ページ（表紙の対）は装丁に合わせた大きめの角丸 */
     .ibook-embed .ibook-cover .ibook-face--back,
     .ibook-embed .ibook-leaf--last-even .ibook-face--back {
       border-radius: 8px 2px 2px 8px;
@@ -452,7 +424,6 @@
       pointer-events: none;
     }
 
-    /* 最終ページ（表紙の対）の裏面に装丁光沢と綴じ目影を付与 */
     .ibook-embed .ibook-leaf--last-even .ibook-face--back::before {
       inset: 0;
       width: 100%;
@@ -467,7 +438,6 @@
       );
     }
 
-    /* 塗りたし（裁ち落とし余白）を中心基準で拡大して上下左右の余白を均等に切り落とす */
     .ibook-embed img {
       width: 100%;
       height: 100%;
@@ -561,7 +531,6 @@
       display: none;
     }
 
-    /* GAS フォルダ内 PDF 選択モーダル */
     .ibook-embed .ibook-picker-backdrop {
       position: fixed;
       inset: 0;
@@ -643,7 +612,6 @@
     }
   </style>
 
-  <!-- 上部コントロールバー -->
   <div class="ibook-toolbar">
     <div class="ibook-zoom-controls" aria-label="拡大縮小コントロール">
       <button type="button" class="ibook-zoom-btn ibook-zoom-out" aria-label="縮小">−</button>
@@ -660,7 +628,6 @@
     <span class="ibook-status" aria-live="polite"></span>
   </div>
 
-  <!-- 複数PDF選択モーダル -->
   <div class="ibook-picker-backdrop" role="dialog" aria-modal="true" aria-label="Googleドライブ内のPDFを選択">
     <div class="ibook-picker-dialog">
       <div class="ibook-picker-header">
@@ -675,17 +642,14 @@
     <div class="ibook-spine"></div>
     <div class="ibook-fore-edge"></div>
 
-    <!-- 表紙用の紺色下地板（最終ページの1つ前＝フォールバック時は3ページ目） -->
     <div class="ibook-front-board" aria-hidden="true">
       <img src="https://placehold.co/997x705/fffbeb/78350f?text=Page+03" alt="3ページ目（表紙下地）">
     </div>
 
-    <!-- 裏表紙用の紺色下地板（2ページ目の画像を下地に表示） -->
     <div class="ibook-back-cover" aria-label="裏表紙">
       <img src="https://placehold.co/997x705/f8fafc/0f172a?text=Page+02" alt="2ページ目（裏表紙下地）">
     </div>
 
-    <!-- フォールバック用構成（5ページ目に紺色の PAGE END 板） -->
     <div class="ibook-leaf ibook-turnable">
       <div class="ibook-face ibook-face--front">
         <div class="ibook-page-end-board" role="button" tabindex="0" aria-label="PAGE END 表紙へ戻る">
@@ -733,7 +697,6 @@
     pdfjsLib.GlobalWorkerOptions.workerSrc =
       'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.mjs';
 
-    // デプロイした GAS ウェブアプリの URL を設定してください（または div の data-gas-url に指定）
     const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbz2aY-tnt9oCRddl80mHW-ctkbd6-vgcxBk1iKnEpriYdV7S0djbSkTl9ee4xtkRDxdNw/exec';
 
     function base64ToUint8Array(base64) {
@@ -1446,7 +1409,6 @@
       syncLeaves();
       updateZoomLabel();
 
-      // ズームボタン操作
       zoomInBtn?.addEventListener('click', (e) => {
         e.stopPropagation();
         setZoom(zoomScale + ZOOM_STEP, true);
@@ -1462,14 +1424,12 @@
         setZoom(1, true);
       });
 
-      // マウスカーソル位置を中心に拡大縮小
       root.addEventListener('wheel', (e) => {
         e.preventDefault();
         const delta = e.deltaY < 0 ? ZOOM_STEP * 0.65 : -ZOOM_STEP * 0.65;
         setZoomAtPoint(zoomScale + delta, e.clientX, e.clientY, false);
       }, { passive: false });
 
-      // 拡大時のマウスドラッグで本の位置を調整（画面外制限付き）
       bookBody.addEventListener('mousedown', (e) => {
         if (e.button !== 0 || zoomScale <= 1.001) return;
         isDragging = true;
@@ -1508,7 +1468,6 @@
         applyBodyTransform(!isPointerInside);
       });
 
-      // 指操作：2本指の中間点を起点にピンチ拡大縮小 / 拡大時の1本指ドラッグ移動
       function getTouchDistance(t1, t2) {
         const dx = t1.clientX - t2.clientX;
         const dy = t1.clientY - t2.clientY;
