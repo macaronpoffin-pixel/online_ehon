@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Embeddable 3D Book Component (Stable Two-Pass)</title>
+  <title>Embeddable 3D Book Component (Ordered Init)</title>
 </head>
 <body style="margin:0; padding:24px; background:transparent;">
 
@@ -527,7 +527,7 @@
     }
   </style>
 
-  <!-- 画面全体オーバーレイ（閉じるボタンのみ＋背景・枠線なしの白太字カード） -->
+  <!-- 画面全体オーバーレイ -->
   <style>
     .ibook-picker-backdrop {
       position: fixed;
@@ -704,7 +704,7 @@
     <span class="ibook-status" aria-live="polite"></span>
   </div>
 
-  <!-- 表紙＋白太字タイトルのカード選択モーダル -->
+  <!-- カード選択モーダル -->
   <div class="ibook-picker-backdrop" role="dialog" aria-modal="true" aria-label="Googleドライブ内のPDFを選択">
     <div class="ibook-picker-dialog">
       <div class="ibook-picker-header">
@@ -717,17 +717,15 @@
   <div class="ibook-body" role="button" tabindex="0" aria-label="本を開いて試し読みする">
     <div class="ibook-spine"></div>
     <div class="ibook-fore-edge"></div>
-
     <div class="ibook-front-board" aria-hidden="true"></div>
     <div class="ibook-back-cover" aria-label="裏表紙"></div>
   </div>
 
   <script type="module">
+    // 1. グローバル定数・モジュール状態
     const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbz2aY-tnt9oCRddl80mHW-ctkbd6-vgcxBk1iKnEpriYdV7S0djbSkTl9ee4xtkRDxdNw/exec';
-
     const DRAFT_RENDER_CONFIG = { targetWidth: 560, quality: 0.72, maxScale: 1.5 };
     const FINAL_RENDER_CONFIG = { targetWidth: 1280, quality: 0.9, maxScale: 2.2 };
-
     const HOWTO_PAGES = [
       {
         src: 'https://placehold.co/997x705/1e293b/fbbf24?text=HOW+TO+USE%0A1.+Cover',
@@ -748,7 +746,9 @@
     ];
 
     let pdfjsLibPromise = null;
-    async function getPdfjsLib() {
+
+    // 2. 純粋関数・独立ヘルパー群
+    function getPdfjsLib() {
       if (!pdfjsLibPromise) {
         pdfjsLibPromise = import('https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.mjs')
           .then((mod) => {
@@ -765,8 +765,6 @@
       }
       return pdfjsLibPromise;
     }
-
-    getPdfjsLib().catch(() => {});
 
     function base64ToUint8ArraySafe(base64) {
       if (typeof base64 !== 'string' || base64.length === 0) {
@@ -816,9 +814,8 @@
       };
     }
 
-    // 描画ごとに独立したキャンバスを生成し、非同期競合やゼロクリア事故を防ぐ
-    async function renderPdfPageToDataUrl(pdfDoc, pageNum, config = FINAL_RENDER_CONFIG) {
-      const page = await pdfDoc.getPage(pageNum);
+    async function renderPdfPageToDataUrl(doc, pageNum, config = FINAL_RENDER_CONFIG) {
+      const page = await doc.getPage(pageNum);
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d', { alpha: false });
       try {
@@ -995,10 +992,12 @@
       return { angle, aspectMode };
     }
 
+    // 3. インスタンス初期化（変数宣言 → 関数定義 → イベント登録 → 初期実行）
     function initBookInteraction(root) {
       if (root.dataset.ibookInitialized) return;
       root.dataset.ibookInitialized = 'true';
 
+      // 3-1. DOM参照の宣言
       const bookBody = root.querySelector('.ibook-body');
       const statusEl = root.querySelector('.ibook-status');
       const frontBoardEl = root.querySelector('.ibook-front-board');
@@ -1015,17 +1014,8 @@
       const zoomResetBtn = root.querySelector('.ibook-zoom-reset');
       if (!bookBody) return;
 
-      if (pickerBackdrop && pickerBackdrop.parentElement !== document.body) {
-        document.body.appendChild(pickerBackdrop);
-      }
-
+      // 3-2. 設定値・キャッシュ・状態変数の宣言
       const rawBleed = Number(root.dataset.bleed);
-      if (!Number.isNaN(rawBleed) && rawBleed > 0) {
-        const bleedRatio = rawBleed > 1 ? rawBleed / 100 : rawBleed;
-        const scale = 1 + Math.min(bleedRatio, 0.35);
-        root.style.setProperty('--ibook-bleed-scale', String(scale));
-      }
-
       const maxCachedBodyPages = Math.max(6, Number(root.dataset.maxCached) || 24);
       const imageCache = new Map();
       const pinnedPages = new Set([1, 2]);
@@ -1033,7 +1023,7 @@
       const inflightPdfFetch = new Map();
       const MAX_FETCHED_PDF_CACHE = 6;
       const PREFETCH_TOP_COUNT = 2;
-
+      const LIST_CACHE_TTL_MS = 10 * 60 * 1000;
       const MIN_ZOOM = 0.6;
       const MAX_ZOOM = 2.0;
       const ZOOM_STEP = 0.15;
@@ -1052,10 +1042,12 @@
       let loadGeneration = 0;
       let pickerPrefetchSessionId = 0;
 
-      // PDF.js のページ描画を直列化して競合を防ぐキュー
       let renderQueueChain = Promise.resolve();
       const highResQueue = [];
       let highResWorkerRunning = false;
+
+      let cachedFileList = null;
+      let cachedFileListAt = 0;
 
       let zoomScale = 1;
       let panX = 0;
@@ -1080,6 +1072,7 @@
       let pinchMidY = 0;
       let suppressClickOnce = false;
 
+      // 3-3. 内部関数群の宣言
       function normalizeDeg(deg) {
         return ((Math.round(deg) % 360) + 360) % 360;
       }
@@ -1090,52 +1083,6 @@
           rotateBtn.textContent = `↻ 回転 (${deg}°)`;
           rotateBtn.classList.toggle('is-rotated', deg !== 0);
         }
-      }
-
-      function setRollAngle(deg, smooth = true) {
-        rollDeg = normalizeDeg(deg);
-        updateRotateButtonLabel();
-        applyBodyTransform(smooth);
-      }
-
-      function screenDirToLocalHoverAxes(sx, sy, deg) {
-        const d = normalizeDeg(deg);
-        if (d === 90) return { lx: sy, ly: -sx };
-        if (d === 180) return { lx: -sx, ly: -sy };
-        if (d === 270) return { lx: -sy, ly: sx };
-        return { lx: sx, ly: sy };
-      }
-
-      function handlePossibleOrientationChange() {
-        const nextSnap = getOrientationSnapshot();
-        const angleChanged =
-          nextSnap.angle !== null &&
-          lastObservedOrientation.angle !== null &&
-          nextSnap.angle !== lastObservedOrientation.angle;
-        const aspectChanged =
-          nextSnap.aspectMode !== 'unknown' &&
-          lastObservedOrientation.aspectMode !== 'unknown' &&
-          nextSnap.aspectMode !== lastObservedOrientation.aspectMode;
-
-        const changed = angleChanged || aspectChanged;
-        lastObservedOrientation = nextSnap;
-
-        if (!changed || !isTouchDevice()) return;
-
-        manualOverrideActive = false;
-        if (angleChanged && nextSnap.angle !== null) {
-          setRollAngle(nextSnap.angle, true);
-        } else {
-          setRollAngle(rollDeg + 90, true);
-        }
-      }
-
-      function getActiveTotalPages() {
-        return isHowtoMode ? howtoTotalPages : totalPdfPages;
-      }
-
-      function syncHowtoButtonState() {
-        howtoBtn?.classList.toggle('is-active', isHowtoMode);
       }
 
       function clampZoom(val) {
@@ -1200,6 +1147,15 @@
         syncZoomClasses();
       }
 
+      function getActiveTotalPages() {
+        return isHowtoMode ? howtoTotalPages : totalPdfPages;
+      }
+
+      function isEvenSingleEnd() {
+        const total = getActiveTotalPages();
+        return total > 0 && total % 2 === 0 && currentStep === maxStep;
+      }
+
       function getBaseOpenShiftPercent() {
         if (currentStep === 0) return 0;
         return isEvenSingleEnd() ? 100 : 50;
@@ -1242,6 +1198,48 @@
           const hoverBoost = (isPointerInside && !isDragging) ? 1.015 : 1;
           bookBody.style.transform = `${translatePart}${rollPart} rotateX(${baseRx}deg) rotateY(${baseRy}deg) scale(${(zoomScale * hoverBoost).toFixed(4)})`;
         }
+      }
+
+      function setRollAngle(deg, smooth = true) {
+        rollDeg = normalizeDeg(deg);
+        updateRotateButtonLabel();
+        applyBodyTransform(smooth);
+      }
+
+      function screenDirToLocalHoverAxes(sx, sy, deg) {
+        const d = normalizeDeg(deg);
+        if (d === 90) return { lx: sy, ly: -sx };
+        if (d === 180) return { lx: -sx, ly: -sy };
+        if (d === 270) return { lx: -sy, ly: sx };
+        return { lx: sx, ly: sy };
+      }
+
+      function handlePossibleOrientationChange() {
+        const nextSnap = getOrientationSnapshot();
+        const angleChanged =
+          nextSnap.angle !== null &&
+          lastObservedOrientation.angle !== null &&
+          nextSnap.angle !== lastObservedOrientation.angle;
+        const aspectChanged =
+          nextSnap.aspectMode !== 'unknown' &&
+          lastObservedOrientation.aspectMode !== 'unknown' &&
+          nextSnap.aspectMode !== lastObservedOrientation.aspectMode;
+
+        const changed = angleChanged || aspectChanged;
+        lastObservedOrientation = nextSnap;
+
+        if (!changed || !isTouchDevice()) return;
+
+        manualOverrideActive = false;
+        if (angleChanged && nextSnap.angle !== null) {
+          setRollAngle(nextSnap.angle, true);
+        } else {
+          setRollAngle(rollDeg + 90, true);
+        }
+      }
+
+      function syncHowtoButtonState() {
+        howtoBtn?.classList.toggle('is-active', isHowtoMode);
       }
 
       function setZoomAtPoint(nextScale, clientX, clientY, smooth = false) {
@@ -1327,22 +1325,6 @@
         }
       }
 
-      function syncLeaves() {
-        turnables = Array.from(root.querySelectorAll('.ibook-turnable')).reverse();
-        maxStep = turnables.length;
-        if (currentStep > maxStep) currentStep = 0;
-        updateBookView();
-      }
-
-      function isEvenSingleEnd() {
-        const total = getActiveTotalPages();
-        return (
-          total > 0 &&
-          total % 2 === 0 &&
-          currentStep === maxStep
-        );
-      }
-
       function getPriorityPageNumbers() {
         const total = getActiveTotalPages();
         if (!total) return [];
@@ -1379,16 +1361,6 @@
         return job;
       }
 
-      function scheduleHighResUpgrade(pageNum, gen) {
-        if (!pdfDoc || isHowtoMode || gen !== loadGeneration) return;
-        const entry = imageCache.get(pageNum);
-        if (entry?.highRes) return;
-        if (highResQueue.some((item) => item.pageNum === pageNum && item.gen === gen)) return;
-
-        highResQueue.push({ pageNum, gen });
-        drainHighResQueue();
-      }
-
       async function drainHighResQueue() {
         if (highResWorkerRunning) return;
         highResWorkerRunning = true;
@@ -1417,6 +1389,16 @@
         } finally {
           highResWorkerRunning = false;
         }
+      }
+
+      function scheduleHighResUpgrade(pageNum, gen) {
+        if (!pdfDoc || isHowtoMode || gen !== loadGeneration) return;
+        const entry = imageCache.get(pageNum);
+        if (entry?.highRes) return;
+        if (highResQueue.some((item) => item.pageNum === pageNum && item.gen === gen)) return;
+
+        highResQueue.push({ pageNum, gen });
+        drainHighResQueue();
       }
 
       async function ensurePageRendered(pageNum, gen = loadGeneration, { upgradeHighRes = true } = {}) {
@@ -1508,6 +1490,79 @@
         } else {
           setTimeout(stepPrefetch, 300);
         }
+      }
+
+      function computeLeafZIndex(leaf, index, singleEnd, isFlipped) {
+        if (singleEnd && leaf.classList.contains('ibook-leaf--last-even') && isFlipped) {
+          return 120;
+        }
+        if (isFlipped) {
+          return 20 + index;
+        }
+        return 60 + (maxStep - index);
+      }
+
+      function updateBookView() {
+        const singleEnd = isEvenSingleEnd();
+        const isGoingBackward = currentStep < prevStep;
+        const returningFromEnd = wasSingleEnd && !singleEnd && currentStep > 0;
+
+        clearTimeout(returnShadowTimer);
+        if (returningFromEnd) {
+          bookBody.classList.add('is-returning-from-end');
+          returnShadowTimer = setTimeout(() => {
+            bookBody.classList.remove('is-returning-from-end');
+          }, 950);
+        } else if (singleEnd || currentStep === 0) {
+          bookBody.classList.remove('is-returning-from-end');
+        }
+
+        bookBody.classList.toggle('is-even-single-end', singleEnd);
+        bookBody.classList.toggle('is-closing', currentStep === 0 && prevStep > 0);
+        bookBody.classList.remove('is-hovering');
+
+        if (currentStep === 0) {
+          bookBody.classList.remove('is-open');
+        } else {
+          bookBody.classList.add('is-open');
+        }
+        applyBodyTransform(true);
+
+        turnables.forEach((leaf, index) => {
+          const hideAtEnd = singleEnd && index === 0;
+          leaf.classList.toggle('is-hidden-at-end', hideAtEnd);
+
+          const isFlipped = index < currentStep;
+          const wasFlipped = index < prevStep;
+
+          leaf.style.transform = '';
+
+          if (isFlipped) {
+            leaf.classList.add('is-flipped');
+          } else {
+            leaf.classList.remove('is-flipped');
+          }
+
+          let zIdx = computeLeafZIndex(leaf, index, singleEnd, isFlipped);
+          if (isGoingBackward && wasFlipped && !isFlipped) {
+            zIdx = 90 + (maxStep - index);
+          }
+          leaf.style.zIndex = String(zIdx);
+        });
+
+        prevStep = currentStep;
+        wasSingleEnd = singleEnd;
+
+        if (pdfDoc && !isHowtoMode) {
+          prefetchPriorityPages();
+        }
+      }
+
+      function syncLeaves() {
+        turnables = Array.from(root.querySelectorAll('.ibook-turnable')).reverse();
+        maxStep = turnables.length;
+        if (currentStep > maxStep) currentStep = 0;
+        updateBookView();
       }
 
       async function showHowtoBook() {
@@ -1634,391 +1689,6 @@
           }
         }
       }
-
-      function computeLeafZIndex(leaf, index, singleEnd, isFlipped) {
-        if (singleEnd && leaf.classList.contains('ibook-leaf--last-even') && isFlipped) {
-          return 120;
-        }
-        if (isFlipped) {
-          return 20 + index;
-        }
-        return 60 + (maxStep - index);
-      }
-
-      function updateBookView() {
-        const singleEnd = isEvenSingleEnd();
-        const isGoingBackward = currentStep < prevStep;
-        const returningFromEnd = wasSingleEnd && !singleEnd && currentStep > 0;
-
-        clearTimeout(returnShadowTimer);
-        if (returningFromEnd) {
-          bookBody.classList.add('is-returning-from-end');
-          returnShadowTimer = setTimeout(() => {
-            bookBody.classList.remove('is-returning-from-end');
-          }, 950);
-        } else if (singleEnd || currentStep === 0) {
-          bookBody.classList.remove('is-returning-from-end');
-        }
-
-        bookBody.classList.toggle('is-even-single-end', singleEnd);
-        bookBody.classList.toggle('is-closing', currentStep === 0 && prevStep > 0);
-        bookBody.classList.remove('is-hovering');
-
-        if (currentStep === 0) {
-          bookBody.classList.remove('is-open');
-        } else {
-          bookBody.classList.add('is-open');
-        }
-        applyBodyTransform(true);
-
-        turnables.forEach((leaf, index) => {
-          const hideAtEnd = singleEnd && index === 0;
-          leaf.classList.toggle('is-hidden-at-end', hideAtEnd);
-
-          const isFlipped = index < currentStep;
-          const wasFlipped = index < prevStep;
-
-          leaf.style.transform = '';
-
-          if (isFlipped) {
-            leaf.classList.add('is-flipped');
-          } else {
-            leaf.classList.remove('is-flipped');
-          }
-
-          let zIdx = computeLeafZIndex(leaf, index, singleEnd, isFlipped);
-          if (isGoingBackward && wasFlipped && !isFlipped) {
-            zIdx = 90 + (maxStep - index);
-          }
-          leaf.style.zIndex = String(zIdx);
-        });
-
-        prevStep = currentStep;
-        wasSingleEnd = singleEnd;
-
-        if (pdfDoc && !isHowtoMode) {
-          prefetchPriorityPages();
-        }
-      }
-
-      syncLeaves();
-      updateZoomLabel();
-      updateRotateButtonLabel();
-
-      rotateBtn?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        manualOverrideActive = true;
-        setRollAngle(rollDeg + 90, true);
-      });
-
-      howtoBtn?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        showHowtoBook();
-      });
-
-      zoomInBtn?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        setZoom(zoomScale + ZOOM_STEP, true);
-      });
-
-      zoomOutBtn?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        setZoom(zoomScale - ZOOM_STEP, true);
-      });
-
-      zoomResetBtn?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        manualOverrideActive = false;
-        setZoom(1, true);
-      });
-
-      root.addEventListener('wheel', (e) => {
-        if (Math.abs(e.deltaY) < 1) return;
-        e.preventDefault();
-        const delta = e.deltaY < 0 ? ZOOM_STEP * 0.65 : -ZOOM_STEP * 0.65;
-        setZoomAtPoint(zoomScale + delta, e.clientX, e.clientY, false);
-      }, { passive: false });
-
-      bookBody.addEventListener('mousedown', (e) => {
-        if (e.button !== 0 || zoomScale <= 1.001) return;
-        isDragging = true;
-        dragMoved = false;
-        dragStartX = e.clientX;
-        dragStartY = e.clientY;
-        panStartX = panX;
-        panStartY = panY;
-        syncZoomClasses();
-        applyBodyTransform(false);
-      });
-
-      window.addEventListener('mousemove', (e) => {
-        if (isDragging) {
-          const dxScreen = e.clientX - dragStartX;
-          const dyScreen = e.clientY - dragStartY;
-          if (Math.hypot(dxScreen, dyScreen) > 4) {
-            dragMoved = true;
-          }
-          const clamped = clampPan(panStartX + dxScreen, panStartY + dyScreen, zoomScale);
-          panX = clamped.x;
-          panY = clamped.y;
-          applyBodyTransform(false);
-          return;
-        }
-
-        if (pinchStartDist > 0) return;
-        const rect = root.getBoundingClientRect();
-        const bodyRect = bookBody.getBoundingClientRect();
-        if (rect.width === 0 || rect.height === 0 || bodyRect.height === 0) return;
-
-        const insideRoot =
-          e.clientX >= rect.left &&
-          e.clientX <= rect.right &&
-          e.clientY >= rect.top &&
-          e.clientY <= rect.bottom;
-
-        const insideBelowBook =
-          zoomScale <= 1.001 &&
-          e.clientX >= Math.min(rect.left, bodyRect.left - 80) &&
-          e.clientX <= Math.max(rect.right, bodyRect.right + 80) &&
-          e.clientY >= bodyRect.bottom - 10 &&
-          e.clientY <= bodyRect.bottom + 320;
-
-        if (!insideRoot && !insideBelowBook) {
-          if (isPointerInside) {
-            isPointerInside = false;
-            hoverRotateX = 0;
-            hoverRotateY = 0;
-            bookBody.classList.remove('is-hovering');
-            applyBodyTransform(true);
-          }
-          return;
-        }
-
-        isPointerInside = true;
-        bookBody.classList.add('is-hovering');
-
-        const rawNormX = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width - 0.5) * 2));
-        const centerY = bodyRect.top + bodyRect.height / 2;
-        const spanY = Math.max(100, Math.min(rect.height * 0.52, 280));
-        const rawNormY = Math.max(-1, Math.min(1, (e.clientY - centerY) / spanY));
-
-        const { lx: normX, ly: normY } = screenDirToLocalHoverAxes(rawNormX, rawNormY, rollDeg);
-        const downFactor = normY > 0 ? (currentStep === 0 ? 1.15 : 1.0) : 1;
-
-        if (currentStep === 0) {
-          hoverRotateY = normX * 22;
-          hoverRotateX = -normY * 16 * downFactor;
-        } else {
-          hoverRotateY = normX * 9;
-          hoverRotateX = -normY * 8.5 * downFactor + 1.5;
-        }
-        applyBodyTransform(false);
-      });
-
-      window.addEventListener('mouseup', () => {
-        if (!isDragging) return;
-        isDragging = false;
-        syncZoomClasses();
-        if (dragMoved) {
-          suppressClickOnce = true;
-          setTimeout(() => {
-            suppressClickOnce = false;
-          }, 80);
-        }
-        applyBodyTransform(!isPointerInside);
-      });
-
-      function getTouchDistance(t1, t2) {
-        const dx = t1.clientX - t2.clientX;
-        const dy = t1.clientY - t2.clientY;
-        return Math.hypot(dx, dy);
-      }
-
-      function getTouchMidpoint(t1, t2) {
-        return {
-          x: (t1.clientX + t2.clientX) / 2,
-          y: (t1.clientY + t2.clientY) / 2
-        };
-      }
-
-      bookBody.addEventListener('touchstart', (e) => {
-        if (e.touches.length === 2) {
-          isDragging = false;
-          pinchStartDist = getTouchDistance(e.touches[0], e.touches[1]);
-          pinchStartZoom = zoomScale;
-          const mid = getTouchMidpoint(e.touches[0], e.touches[1]);
-          pinchMidX = mid.x;
-          pinchMidY = mid.y;
-          bookBody.classList.add('is-pinching');
-          syncZoomClasses();
-          suppressClickOnce = true;
-        } else if (e.touches.length === 1 && zoomScale > 1.001) {
-          const t = e.touches[0];
-          isDragging = true;
-          dragMoved = false;
-          dragStartX = t.clientX;
-          dragStartY = t.clientY;
-          panStartX = panX;
-          panStartY = panY;
-          syncZoomClasses();
-        }
-      }, { passive: true });
-
-      bookBody.addEventListener('touchmove', (e) => {
-        if (e.touches.length === 2 && pinchStartDist > 0) {
-          e.preventDefault();
-          const currentDist = getTouchDistance(e.touches[0], e.touches[1]);
-          const mid = getTouchMidpoint(e.touches[0], e.touches[1]);
-          const targetZoom = pinchStartZoom * (currentDist / pinchStartDist);
-          const clampedMidPan = clampPan(
-            panX + (mid.x - pinchMidX),
-            panY + (mid.y - pinchMidY),
-            targetZoom
-          );
-          panX = clampedMidPan.x;
-          panY = clampedMidPan.y;
-          pinchMidX = mid.x;
-          pinchMidY = mid.y;
-          setZoomAtPoint(targetZoom, mid.x, mid.y, false);
-        } else if (e.touches.length === 1 && isDragging && zoomScale > 1.001) {
-          e.preventDefault();
-          const t = e.touches[0];
-          const dxScreen = t.clientX - dragStartX;
-          const dyScreen = t.clientY - dragStartY;
-          if (Math.hypot(dxScreen, dyScreen) > 4) {
-            dragMoved = true;
-          }
-          const clamped = clampPan(panStartX + dxScreen, panStartY + dyScreen, zoomScale);
-          panX = clamped.x;
-          panY = clamped.y;
-          applyBodyTransform(false);
-        }
-      }, { passive: false });
-
-      function endTouch(e) {
-        if (pinchStartDist > 0 && e.touches.length < 2) {
-          pinchStartDist = 0;
-          bookBody.classList.remove('is-pinching');
-          if (e.touches.length === 1 && zoomScale > 1.001) {
-            const t = e.touches[0];
-            isDragging = true;
-            dragStartX = t.clientX;
-            dragStartY = t.clientY;
-            panStartX = panX;
-            panStartY = panY;
-          }
-          syncZoomClasses();
-          applyBodyTransform(true);
-          setTimeout(() => {
-            suppressClickOnce = false;
-          }, 120);
-          return;
-        }
-
-        if (isDragging && e.touches.length === 0) {
-          isDragging = false;
-          syncZoomClasses();
-          if (dragMoved) {
-            suppressClickOnce = true;
-            setTimeout(() => {
-              suppressClickOnce = false;
-            }, 100);
-          }
-          applyBodyTransform(true);
-        }
-      }
-
-      bookBody.addEventListener('touchend', endTouch, { passive: true });
-      bookBody.addEventListener('touchcancel', endTouch, { passive: true });
-
-      window.addEventListener('orientationchange', () => {
-        setTimeout(() => {
-          handlePossibleOrientationChange();
-          applyBodyTransform(false);
-        }, 80);
-      });
-
-      window.addEventListener('resize', () => {
-        handlePossibleOrientationChange();
-        applyBodyTransform(false);
-      });
-
-      root.addEventListener('mouseleave', () => {
-        isPointerInside = false;
-        hoverRotateX = 0;
-        hoverRotateY = 0;
-        bookBody.classList.remove('is-hovering');
-        applyBodyTransform(true);
-      });
-
-      bookBody.addEventListener('click', (e) => {
-        if (suppressClickOnce) {
-          suppressClickOnce = false;
-          return;
-        }
-
-        if (currentStep === 0) {
-          currentStep = 1;
-          updateBookView();
-          return;
-        }
-
-        const rect = bookBody.getBoundingClientRect();
-        const deg = normalizeDeg(rollDeg);
-        let isPrevSide = false;
-        if (deg === 90) {
-          isPrevSide = e.clientY < rect.top;
-        } else if (deg === 270) {
-          isPrevSide = e.clientY > rect.bottom;
-        } else if (deg === 180) {
-          isPrevSide = e.clientX > rect.right;
-        } else {
-          isPrevSide = e.clientX < rect.left;
-        }
-
-        if (isPrevSide) {
-          currentStep = Math.max(0, currentStep - 1);
-        } else {
-          currentStep = currentStep < maxStep ? currentStep + 1 : 0;
-        }
-        updateBookView();
-      });
-
-      bookBody.addEventListener('keydown', (e) => {
-        if (currentStep === 0 && (e.key === 'Enter' || e.key === ' ')) {
-          e.preventDefault();
-          currentStep = 1;
-          updateBookView();
-        } else if (currentStep > 0) {
-          if (e.key === 'ArrowRight') {
-            e.preventDefault();
-            currentStep = currentStep < maxStep ? currentStep + 1 : 0;
-            updateBookView();
-          } else if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            currentStep = Math.max(0, currentStep - 1);
-            updateBookView();
-          } else if (e.key === 'Escape') {
-            e.preventDefault();
-            currentStep = 0;
-            updateBookView();
-          }
-        }
-      });
-
-      if (fileInput) {
-        fileInput.addEventListener('change', async () => {
-          const file = fileInput.files?.[0];
-          if (!file) return;
-          const buffer = await file.arrayBuffer();
-          await loadPdfSource(new Uint8Array(buffer), file.name);
-          fileInput.value = '';
-        });
-      }
-
-      let cachedFileList = null;
-      let cachedFileListAt = 0;
-      const LIST_CACHE_TTL_MS = 10 * 60 * 1000;
 
       async function getCachedPdfList(gasUrl) {
         const now = Date.now();
@@ -2180,82 +1850,412 @@
         prefetchTopPdfFiles(files, gasUrl, sessionId);
       }
 
-      pickerCloseBtn?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        closePickerModal();
-      });
+      function getTouchDistance(t1, t2) {
+        const dx = t1.clientX - t2.clientX;
+        const dy = t1.clientY - t2.clientY;
+        return Math.hypot(dx, dy);
+      }
 
-      pickerBackdrop?.addEventListener('click', (e) => {
-        if (e.target === pickerBackdrop) {
-          closePickerModal();
-        }
-      });
+      function getTouchMidpoint(t1, t2) {
+        return {
+          x: (t1.clientX + t2.clientX) / 2,
+          y: (t1.clientY + t2.clientY) / 2
+        };
+      }
 
-      window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && pickerBackdrop?.classList.contains('is-open')) {
-          closePickerModal();
-        }
-      });
-
-      gdriveBtn?.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const gasUrl = (root.dataset.gasUrl || GAS_WEB_APP_URL || '').trim();
-        if (!gasUrl || gasUrl.includes('YOUR_DEPLOYMENT_ID')) {
-          if (statusEl) {
-            statusEl.dataset.error = '1';
-            statusEl.textContent = 'GAS ウェブアプリの URL を設定してください';
+      function endTouch(e) {
+        if (pinchStartDist > 0 && e.touches.length < 2) {
+          pinchStartDist = 0;
+          bookBody.classList.remove('is-pinching');
+          if (e.touches.length === 1 && zoomScale > 1.001) {
+            const t = e.touches[0];
+            isDragging = true;
+            dragStartX = t.clientX;
+            dragStartY = t.clientY;
+            panStartX = panX;
+            panStartY = panY;
           }
+          syncZoomClasses();
+          applyBodyTransform(true);
+          setTimeout(() => {
+            suppressClickOnce = false;
+          }, 120);
           return;
         }
 
-        try {
-          if (statusEl) {
-            delete statusEl.dataset.error;
-            statusEl.textContent = 'GoogleドライブのPDF一覧を取得中...';
+        if (isDragging && e.touches.length === 0) {
+          isDragging = false;
+          syncZoomClasses();
+          if (dragMoved) {
+            suppressClickOnce = true;
+            setTimeout(() => {
+              suppressClickOnce = false;
+            }, 100);
           }
+          applyBodyTransform(true);
+        }
+      }
 
-          const files = await getCachedPdfList(gasUrl);
-          if (files.length === 0) {
-            throw new Error('フォルダ内にPDFが見つかりません');
-          }
+      function registerEventListeners() {
+        rotateBtn?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          manualOverrideActive = true;
+          setRollAngle(rollDeg + 90, true);
+        });
 
-          if (files.length === 1) {
-            if (statusEl) {
-              statusEl.textContent = `Googleドライブから取得中 (${files[0].name})...`;
+        howtoBtn?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          showHowtoBook();
+        });
+
+        zoomInBtn?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setZoom(zoomScale + ZOOM_STEP, true);
+        });
+
+        zoomOutBtn?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setZoom(zoomScale - ZOOM_STEP, true);
+        });
+
+        zoomResetBtn?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          manualOverrideActive = false;
+          setZoom(1, true);
+        });
+
+        root.addEventListener('wheel', (e) => {
+          if (Math.abs(e.deltaY) < 1) return;
+          e.preventDefault();
+          const delta = e.deltaY < 0 ? ZOOM_STEP * 0.65 : -ZOOM_STEP * 0.65;
+          setZoomAtPoint(zoomScale + delta, e.clientX, e.clientY, false);
+        }, { passive: false });
+
+        bookBody.addEventListener('mousedown', (e) => {
+          if (e.button !== 0 || zoomScale <= 1.001) return;
+          isDragging = true;
+          dragMoved = false;
+          dragStartX = e.clientX;
+          dragStartY = e.clientY;
+          panStartX = panX;
+          panStartY = panY;
+          syncZoomClasses();
+          applyBodyTransform(false);
+        });
+
+        window.addEventListener('mousemove', (e) => {
+          if (isDragging) {
+            const dxScreen = e.clientX - dragStartX;
+            const dyScreen = e.clientY - dragStartY;
+            if (Math.hypot(dxScreen, dyScreen) > 4) {
+              dragMoved = true;
             }
-            const loaded = await getOrFetchPdfFile(gasUrl, files[0]);
-            await loadPdfSource(loaded.bytes, loaded.name);
+            const clamped = clampPan(panStartX + dxScreen, panStartY + dyScreen, zoomScale);
+            panX = clamped.x;
+            panY = clamped.y;
+            applyBodyTransform(false);
+            return;
+          }
+
+          if (pinchStartDist > 0) return;
+          const rect = root.getBoundingClientRect();
+          const bodyRect = bookBody.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0 || bodyRect.height === 0) return;
+
+          const insideRoot =
+            e.clientX >= rect.left &&
+            e.clientX <= rect.right &&
+            e.clientY >= rect.top &&
+            e.clientY <= rect.bottom;
+
+          const insideBelowBook =
+            zoomScale <= 1.001 &&
+            e.clientX >= Math.min(rect.left, bodyRect.left - 80) &&
+            e.clientX <= Math.max(rect.right, bodyRect.right + 80) &&
+            e.clientY >= bodyRect.bottom - 10 &&
+            e.clientY <= bodyRect.bottom + 320;
+
+          if (!insideRoot && !insideBelowBook) {
+            if (isPointerInside) {
+              isPointerInside = false;
+              hoverRotateX = 0;
+              hoverRotateY = 0;
+              bookBody.classList.remove('is-hovering');
+              applyBodyTransform(true);
+            }
+            return;
+          }
+
+          isPointerInside = true;
+          bookBody.classList.add('is-hovering');
+
+          const rawNormX = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width - 0.5) * 2));
+          const centerY = bodyRect.top + bodyRect.height / 2;
+          const spanY = Math.max(100, Math.min(rect.height * 0.52, 280));
+          const rawNormY = Math.max(-1, Math.min(1, (e.clientY - centerY) / spanY));
+
+          const { lx: normX, ly: normY } = screenDirToLocalHoverAxes(rawNormX, rawNormY, rollDeg);
+          const downFactor = normY > 0 ? (currentStep === 0 ? 1.15 : 1.0) : 1;
+
+          if (currentStep === 0) {
+            hoverRotateY = normX * 22;
+            hoverRotateX = -normY * 16 * downFactor;
           } else {
-            if (statusEl) statusEl.textContent = '';
-            openPickerModal(files, gasUrl);
+            hoverRotateY = normX * 9;
+            hoverRotateX = -normY * 8.5 * downFactor + 1.5;
           }
-        } catch (err) {
-          console.error('Googleドライブ連携エラー:', err);
-          if (statusEl) {
-            statusEl.dataset.error = '1';
-            statusEl.textContent = `Googleドライブ読込失敗: ${err.message}`;
+          applyBodyTransform(false);
+        });
+
+        window.addEventListener('mouseup', () => {
+          if (!isDragging) return;
+          isDragging = false;
+          syncZoomClasses();
+          if (dragMoved) {
+            suppressClickOnce = true;
+            setTimeout(() => {
+              suppressClickOnce = false;
+            }, 80);
           }
-        }
-      });
+          applyBodyTransform(!isPointerInside);
+        });
 
-      window.addEventListener('pagehide', () => {
-        stopPickerPrefetch();
-        backgroundPrefetchStopped = true;
-        highResQueue.length = 0;
-        clearTimeout(returnShadowTimer);
-        imageCache.clear();
-        fetchedPdfCache.clear();
-        if (pickerBackdrop && pickerBackdrop.parentElement === document.body) {
-          pickerBackdrop.remove();
-        }
-        if (pdfDoc && typeof pdfDoc.destroy === 'function') {
-          pdfDoc.destroy();
-        }
-      }, { once: true });
+        bookBody.addEventListener('touchstart', (e) => {
+          if (e.touches.length === 2) {
+            isDragging = false;
+            pinchStartDist = getTouchDistance(e.touches[0], e.touches[1]);
+            pinchStartZoom = zoomScale;
+            const mid = getTouchMidpoint(e.touches[0], e.touches[1]);
+            pinchMidX = mid.x;
+            pinchMidY = mid.y;
+            bookBody.classList.add('is-pinching');
+            syncZoomClasses();
+            suppressClickOnce = true;
+          } else if (e.touches.length === 1 && zoomScale > 1.001) {
+            const t = e.touches[0];
+            isDragging = true;
+            dragMoved = false;
+            dragStartX = t.clientX;
+            dragStartY = t.clientY;
+            panStartX = panX;
+            panStartY = panY;
+            syncZoomClasses();
+          }
+        }, { passive: true });
 
-      const pdfUrl = root.dataset.pdfSrc?.trim();
-      if (pdfUrl) {
-        loadPdfSource(pdfUrl, pdfUrl);
+        bookBody.addEventListener('touchmove', (e) => {
+          if (e.touches.length === 2 && pinchStartDist > 0) {
+            e.preventDefault();
+            const currentDist = getTouchDistance(e.touches[0], e.touches[1]);
+            const mid = getTouchMidpoint(e.touches[0], e.touches[1]);
+            const targetZoom = pinchStartZoom * (currentDist / pinchStartDist);
+            const clampedMidPan = clampPan(
+              panX + (mid.x - pinchMidX),
+              panY + (mid.y - pinchMidY),
+              targetZoom
+            );
+            panX = clampedMidPan.x;
+            panY = clampedMidPan.y;
+            pinchMidX = mid.x;
+            pinchMidY = mid.y;
+            setZoomAtPoint(targetZoom, mid.x, mid.y, false);
+          } else if (e.touches.length === 1 && isDragging && zoomScale > 1.001) {
+            e.preventDefault();
+            const t = e.touches[0];
+            const dxScreen = t.clientX - dragStartX;
+            const dyScreen = t.clientY - dragStartY;
+            if (Math.hypot(dxScreen, dyScreen) > 4) {
+              dragMoved = true;
+            }
+            const clamped = clampPan(panStartX + dxScreen, panStartY + dyScreen, zoomScale);
+            panX = clamped.x;
+            panY = clamped.y;
+            applyBodyTransform(false);
+          }
+        }, { passive: false });
+
+        bookBody.addEventListener('touchend', endTouch, { passive: true });
+        bookBody.addEventListener('touchcancel', endTouch, { passive: true });
+
+        window.addEventListener('orientationchange', () => {
+          setTimeout(() => {
+            handlePossibleOrientationChange();
+            applyBodyTransform(false);
+          }, 80);
+        });
+
+        window.addEventListener('resize', () => {
+          handlePossibleOrientationChange();
+          applyBodyTransform(false);
+        });
+
+        root.addEventListener('mouseleave', () => {
+          isPointerInside = false;
+          hoverRotateX = 0;
+          hoverRotateY = 0;
+          bookBody.classList.remove('is-hovering');
+          applyBodyTransform(true);
+        });
+
+        bookBody.addEventListener('click', (e) => {
+          if (suppressClickOnce) {
+            suppressClickOnce = false;
+            return;
+          }
+
+          if (currentStep === 0) {
+            currentStep = 1;
+            updateBookView();
+            return;
+          }
+
+          const rect = bookBody.getBoundingClientRect();
+          const deg = normalizeDeg(rollDeg);
+          let isPrevSide = false;
+          if (deg === 90) {
+            isPrevSide = e.clientY < rect.top;
+          } else if (deg === 270) {
+            isPrevSide = e.clientY > rect.bottom;
+          } else if (deg === 180) {
+            isPrevSide = e.clientX > rect.right;
+          } else {
+            isPrevSide = e.clientX < rect.left;
+          }
+
+          if (isPrevSide) {
+            currentStep = Math.max(0, currentStep - 1);
+          } else {
+            currentStep = currentStep < maxStep ? currentStep + 1 : 0;
+          }
+          updateBookView();
+        });
+
+        bookBody.addEventListener('keydown', (e) => {
+          if (currentStep === 0 && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            currentStep = 1;
+            updateBookView();
+          } else if (currentStep > 0) {
+            if (e.key === 'ArrowRight') {
+              e.preventDefault();
+              currentStep = currentStep < maxStep ? currentStep + 1 : 0;
+              updateBookView();
+            } else if (e.key === 'ArrowLeft') {
+              e.preventDefault();
+              currentStep = Math.max(0, currentStep - 1);
+              updateBookView();
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              currentStep = 0;
+              updateBookView();
+            }
+          }
+        });
+
+        if (fileInput) {
+          fileInput.addEventListener('change', async () => {
+            const file = fileInput.files?.[0];
+            if (!file) return;
+            const buffer = await file.arrayBuffer();
+            await loadPdfSource(new Uint8Array(buffer), file.name);
+            fileInput.value = '';
+          });
+        }
+
+        pickerCloseBtn?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          closePickerModal();
+        });
+
+        pickerBackdrop?.addEventListener('click', (e) => {
+          if (e.target === pickerBackdrop) {
+            closePickerModal();
+          }
+        });
+
+        window.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && pickerBackdrop?.classList.contains('is-open')) {
+            closePickerModal();
+          }
+        });
+
+        gdriveBtn?.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const gasUrl = (root.dataset.gasUrl || GAS_WEB_APP_URL || '').trim();
+          if (!gasUrl || gasUrl.includes('YOUR_DEPLOYMENT_ID')) {
+            if (statusEl) {
+              statusEl.dataset.error = '1';
+              statusEl.textContent = 'GAS ウェブアプリの URL を設定してください';
+            }
+            return;
+          }
+
+          try {
+            if (statusEl) {
+              delete statusEl.dataset.error;
+              statusEl.textContent = 'GoogleドライブのPDF一覧を取得中...';
+            }
+
+            const files = await getCachedPdfList(gasUrl);
+            if (files.length === 0) {
+              throw new Error('フォルダ内にPDFが見つかりません');
+            }
+
+            if (files.length === 1) {
+              if (statusEl) {
+                statusEl.textContent = `Googleドライブから取得中 (${files[0].name})...`;
+              }
+              const loaded = await getOrFetchPdfFile(gasUrl, files[0]);
+              await loadPdfSource(loaded.bytes, loaded.name);
+            } else {
+              if (statusEl) statusEl.textContent = '';
+              openPickerModal(files, gasUrl);
+            }
+          } catch (err) {
+            console.error('Googleドライブ連携エラー:', err);
+            if (statusEl) {
+              statusEl.dataset.error = '1';
+              statusEl.textContent = `Googleドライブ読込失敗: ${err.message}`;
+            }
+          }
+        });
+
+        window.addEventListener('pagehide', () => {
+          stopPickerPrefetch();
+          backgroundPrefetchStopped = true;
+          highResQueue.length = 0;
+          clearTimeout(returnShadowTimer);
+          imageCache.clear();
+          fetchedPdfCache.clear();
+          if (pickerBackdrop && pickerBackdrop.parentElement === document.body) {
+            pickerBackdrop.remove();
+          }
+          if (pdfDoc && typeof pdfDoc.destroy === 'function') {
+            pdfDoc.destroy();
+          }
+        }, { once: true });
+      }
+
+      // 3-4. 初期表示の組み立てと読み込み開始
+      if (pickerBackdrop && pickerBackdrop.parentElement !== document.body) {
+        document.body.appendChild(pickerBackdrop);
+      }
+
+      if (!Number.isNaN(rawBleed) && rawBleed > 0) {
+        const bleedRatio = rawBleed > 1 ? rawBleed / 100 : rawBleed;
+        const scale = 1 + Math.min(bleedRatio, 0.35);
+        root.style.setProperty('--ibook-bleed-scale', String(scale));
+      }
+
+      getPdfjsLib().catch(() => {});
+      syncLeaves();
+      updateZoomLabel();
+      updateRotateButtonLabel();
+      registerEventListeners();
+
+      const initialPdfUrl = root.dataset.pdfSrc?.trim();
+      if (initialPdfUrl) {
+        loadPdfSource(initialPdfUrl, initialPdfUrl);
       } else if (HOWTO_PAGES.length > 0) {
         showHowtoBook();
       }
