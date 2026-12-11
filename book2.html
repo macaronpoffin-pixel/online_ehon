@@ -791,7 +791,7 @@
       return '';
     }
 
-    // JSONPでGASエンドポイントを呼び出す（file:// 環境でもCORS制限を受けにくい）
+    // JSONPでGASエンドポイントを呼び出す
     function callGasJsonp(gasUrl, queryParams = {}) {
       return new Promise((resolve, reject) => {
         const callbackName = '__ibookJsonpCb_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
@@ -844,11 +844,12 @@
       });
     }
 
+    // w1000 軽量化版URL生成
     function buildImageUrlsFromPageItem(item) {
       if (typeof item === 'string') {
         const id = item.trim();
         return {
-          primary: `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w1600`,
+          primary: `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w1000`,
           fallback: `https://drive.google.com/uc?export=view&id=${encodeURIComponent(id)}`
         };
       }
@@ -860,7 +861,7 @@
       const primary =
         thumbUrl ||
         viewUrl ||
-        (fileId ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w1600` : '');
+        (fileId ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w1000` : '');
 
       const fallback =
         viewUrl ||
@@ -869,14 +870,9 @@
       return { primary, fallback };
     }
 
-    async function fetchBookByLicenseKey(gasUrl, key) {
-      const data = await callGasJsonp(gasUrl, { key });
-      if (!data || !data.ok) {
-        throw new Error(data?.message || data?.error || 'ライセンスキーの照合に失敗しました');
-      }
-
-      const rawPages = Array.isArray(data.pages) ? data.pages : [];
-      const pages = rawPages
+    function mapPagesToViewerItems(rawPages, bookLabel = '') {
+      if (!Array.isArray(rawPages)) return [];
+      return rawPages
         .map((item, idx) => {
           const urls = buildImageUrlsFromPageItem(item);
           if (!urls.primary) return null;
@@ -884,13 +880,23 @@
             page: item?.page || idx + 1,
             src: urls.primary,
             fallbackSrc: urls.fallback,
-            alt: `${data.folderName || '絵本'} ${idx + 1}ページ目`
+            alt: `${bookLabel || '絵本'} ${idx + 1}ページ目`
           };
         })
         .filter(Boolean);
+    }
+
+    async function fetchBookByLicenseKey(gasUrl, key) {
+      const data = await callGasJsonp(gasUrl, { key });
+      if (!data || !data.ok) {
+        throw new Error(data?.message || data?.error || 'ライセンスキーの照合に失敗しました');
+      }
+
+      const title = String(data.folderName || `絵本 #${data.serial || ''}`);
+      const pages = mapPagesToViewerItems(data.pages, title);
 
       return {
-        title: String(data.folderName || `絵本 #${data.serial || ''}`),
+        title,
         licenseKey: String(data.licenseKey || key),
         serial: data.serial,
         pages
@@ -905,13 +911,16 @@
           const id = String(item.id || item.fileId || item.licenseKey || idx).trim();
           const name = String(item.name || item.folderName || item.title || `絵本 ${idx + 1}`).trim();
           const licenseKey = String(item.licenseKey || item.key || '').trim();
+          const pages = Array.isArray(item.pages) ? item.pages : null;
+          const firstPageId = pages && pages.length > 0
+            ? (typeof pages[0] === 'string' ? pages[0] : (pages[0]?.fileId || pages[0]?.id || ''))
+            : '';
           const thumb = String(
             item.thumb ||
             item.thumbnailUrl ||
             item.coverUrl ||
-            (Array.isArray(item.pages) && item.pages[0] ? buildImageUrlsFromPageItem(item.pages[0]).primary : '')
+            (firstPageId ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(firstPageId)}&sz=w400` : '')
           ).trim();
-          const pages = Array.isArray(item.pages) ? item.pages : null;
           return { id, name, licenseKey, thumb, pages };
         })
         .filter(Boolean);
@@ -1689,6 +1698,7 @@
         return gen === loadGeneration;
       }
 
+      // 即時反映（GAS再通信なしでページへ展開）
       async function loadImagePagesBook(pagesList, bookLabel = '') {
         const gen = ++loadGeneration;
         if (!(await resetBookStateForNewSource(gen))) return;
@@ -2202,19 +2212,73 @@
         });
       }
 
+      // 一覧キャッシュ（メモリ + localStorage）＆先読み
       let cachedFileList = null;
       let cachedFileListAt = 0;
-      const LIST_CACHE_TTL_MS = 10 * 60 * 1000;
+      let inflightListPromise = null;
+      const LIST_CACHE_TTL_MS = 5 * 60 * 1000;
 
-      async function getCachedDriveList(gasUrl) {
+      function getLocalStorageListKey(gasUrl) {
+        return `ibook_list_cache_v1_${encodeURIComponent(gasUrl)}`;
+      }
+
+      function readListFromStorage(gasUrl) {
+        try {
+          const raw = localStorage.getItem(getLocalStorageListKey(gasUrl));
+          if (!raw) return null;
+          const parsed = JSON.parse(raw);
+          if (!parsed || !Array.isArray(parsed.files) || !parsed.savedAt) return null;
+          if (Date.now() - parsed.savedAt > LIST_CACHE_TTL_MS) {
+            localStorage.removeItem(getLocalStorageListKey(gasUrl));
+            return null;
+          }
+          return parsed.files;
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function writeListToStorage(gasUrl, files) {
+        try {
+          localStorage.setItem(getLocalStorageListKey(gasUrl), JSON.stringify({
+            savedAt: Date.now(),
+            files
+          }));
+        } catch (_) {}
+      }
+
+      async function getCachedDriveList(gasUrl, { forceRefresh = false } = {}) {
         const now = Date.now();
-        if (cachedFileList && now - cachedFileListAt < LIST_CACHE_TTL_MS) {
+        if (!forceRefresh && cachedFileList && now - cachedFileListAt < LIST_CACHE_TTL_MS) {
           return cachedFileList;
         }
-        const files = await fetchDriveListFromGas(gasUrl);
-        cachedFileList = files;
-        cachedFileListAt = now;
-        return files;
+
+        if (!forceRefresh) {
+          const lsFiles = readListFromStorage(gasUrl);
+          if (lsFiles && lsFiles.length > 0) {
+            cachedFileList = lsFiles;
+            cachedFileListAt = now;
+            return lsFiles;
+          }
+        }
+
+        if (inflightListPromise) {
+          return inflightListPromise;
+        }
+
+        inflightListPromise = (async () => {
+          try {
+            const files = await fetchDriveListFromGas(gasUrl);
+            cachedFileList = files;
+            cachedFileListAt = Date.now();
+            writeListToStorage(gasUrl, files);
+            return files;
+          } finally {
+            inflightListPromise = null;
+          }
+        })();
+
+        return inflightListPromise;
       }
 
       function stopPickerPrefetch() {
@@ -2283,7 +2347,7 @@
           if (!pickerBackdrop?.classList.contains('is-open')) return;
 
           const file = files[i];
-          if (!file.id || file.licenseKey || Array.isArray(file.pages)) continue;
+          if (!file.id || Array.isArray(file.pages)) continue;
           const cacheKey = `${gasUrl}::${file.id}`;
           if (fetchedPdfCache.has(cacheKey)) continue;
 
@@ -2307,7 +2371,7 @@
           img.referrerPolicy = 'no-referrer';
           img.src = thumbUrl;
           img.alt = altText;
-          img.loading = 'lazy';
+          img.loading = 'eager';
           img.addEventListener('error', () => {
             setCardThumbnail(thumbWrap, '', altText, fallbackLabel);
           }, { once: true });
@@ -2345,28 +2409,23 @@
 
           cardBtn.addEventListener('click', async () => {
             closePickerModal();
-            if (statusEl) {
-              delete statusEl.dataset.error;
-              statusEl.textContent = `Googleドライブから取得中 (${file.name})...`;
-            }
             try {
+              // 1. 一覧取得時に同梱済みの pages があれば GAS 再通信なしで即時反映
+              if (Array.isArray(file.pages) && file.pages.length > 0) {
+                const mappedPages = mapPagesToViewerItems(file.pages, file.name);
+                await loadImagePagesBook(mappedPages, file.name);
+                return;
+              }
+
+              // 2. pages 未同梱の場合のみフォールバックでキー照会またはPDF取得
+              if (statusEl) {
+                delete statusEl.dataset.error;
+                statusEl.textContent = `読み込み中 (${file.name})...`;
+              }
+
               if (file.licenseKey) {
                 const bookData = await fetchBookByLicenseKey(gasUrl, file.licenseKey);
                 await loadImagePagesBook(bookData.pages, bookData.title || file.name);
-              } else if (Array.isArray(file.pages) && file.pages.length > 0) {
-                const mappedPages = file.pages
-                  .map((item, idx) => {
-                    const urls = buildImageUrlsFromPageItem(item);
-                    if (!urls.primary) return null;
-                    return {
-                      page: idx + 1,
-                      src: urls.primary,
-                      fallbackSrc: urls.fallback,
-                      alt: `${file.name} ${idx + 1}ページ目`
-                    };
-                  })
-                  .filter(Boolean);
-                await loadImagePagesBook(mappedPages, file.name);
               } else {
                 const loaded = await getOrFetchPdfFile(gasUrl, file);
                 await loadPdfSource(loaded.bytes, loaded.name);
@@ -2416,7 +2475,7 @@
         }
 
         try {
-          if (statusEl) {
+          if (!cachedFileList && statusEl) {
             delete statusEl.dataset.error;
             statusEl.textContent = 'Googleドライブの一覧を取得中...';
           }
@@ -2452,7 +2511,9 @@
         }
       }, { once: true });
 
-      // 起動時分岐：ライセンスキーあり → 該当WEBP絵本を直接開く / なし → 従来の使い方(1.4142:1)を開く
+      // 起動時処理：
+      // - ライセンスキーあり → 該当WEBP絵本を直接開く
+      // - ライセンスキーなし → 従来の使い方(1.4142:1)を開きつつ、裏側で一覧を先読み
       const licenseKey = getLicenseKeyFromUrl();
       const startupGasUrl = (root.dataset.gasUrl || GAS_WEB_APP_URL || '').trim();
       const pdfUrl = root.dataset.pdfSrc?.trim();
@@ -2480,6 +2541,13 @@
         loadPdfSource(pdfUrl, pdfUrl);
       } else if (HOWTO_PAGES.length > 0) {
         showHowtoBook();
+      }
+
+      // 裏側で一覧を先読み（ボタンを押す前にキャッシュを温める）
+      if (startupGasUrl && !startupGasUrl.includes('YOUR_DEPLOYMENT_ID')) {
+        setTimeout(() => {
+          getCachedDriveList(startupGasUrl).catch(() => {});
+        }, 120);
       }
     }
 
