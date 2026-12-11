@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Embeddable 3D Book Component (WEBP + License Key)</title>
 </head>
-<body style="margin:0; padding:24px; background:transparent;">
+<body style="margin:0; padding:16px; background:transparent;">
 
 <div
   class="ibook-embed"
@@ -17,17 +17,18 @@
 >
   <style>
     .ibook-embed {
-      --ibook-single-width: clamp(140px, 44%, 440px);
+      --ibook-single-width: clamp(150px, 44%, 440px);
       --ibook-thickness: 16px;
       --ibook-anim-speed: 0.75s;
       --ibook-bleed-scale: 1.04;
       --ibook-crease-opacity: 1;
+      --ibook-rotated-bar-space: 112px;
 
       position: relative;
       width: 100%;
-      min-height: clamp(320px, 65vw, 640px);
+      min-height: clamp(340px, 65vw, 660px);
       padding-top: 12px;
-      padding-bottom: 250px;
+      padding-bottom: 240px;
       display: flex;
       flex-direction: column;
       justify-content: center;
@@ -41,9 +42,16 @@
       transition: padding-right 0.2s ease;
     }
 
-    /* 90度回転中は右端ツールバーと本がかぶらないよう右余白を確保 */
+    /* 90度回転時：本を大きく表示し、右端ツールバーと重ならないよう余白を確保 */
     .ibook-embed.is-rotated-90 {
-      padding-right: 132px;
+      --ibook-single-width: clamp(210px, 58vw, 460px);
+      min-height: max(420px, 82vh);
+      padding-right: var(--ibook-rotated-bar-space);
+      padding-bottom: 180px;
+    }
+
+    .ibook-embed.is-rotated-90.is-two-col-bar {
+      --ibook-rotated-bar-space: 196px;
     }
 
     .ibook-embed *,
@@ -67,36 +75,39 @@
       z-index: 30;
     }
 
-    /* 90度回転時：ウィンドウ右寄せ・上下センタリング（1列 / 2列を高さで切替） */
+    /* 90度回転時：ウィンドウ右寄せ・上下センタリング（高さに応じて1列/2列） */
     .ibook-embed .ibook-toolbar.is-rotated-90 {
       position: fixed;
       top: 50%;
-      right: 10px;
+      right: 8px;
       left: auto;
       bottom: auto;
       margin-bottom: 0;
       transform: translateY(-50%);
       display: grid;
       grid-auto-flow: row;
-      grid-template-columns: auto;
+      grid-template-columns: minmax(0, 1fr);
       gap: 6px;
       align-items: center;
       justify-items: stretch;
-      max-height: calc(100vh - 24px);
+      max-height: calc(100dvh - 24px);
       overflow-y: auto;
       padding: 6px;
       border-radius: 10px;
-      background: rgba(255, 255, 255, 0.92);
-      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+      background: rgba(255, 255, 255, 0.94);
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
       z-index: 9000;
     }
 
     .ibook-embed .ibook-toolbar.is-rotated-90.is-two-cols {
-      grid-template-columns: repeat(2, auto);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .ibook-embed .ibook-toolbar.is-rotated-90 .ibook-zoom-controls {
       justify-content: center;
+      padding: 2px 4px;
+      gap: 2px;
     }
 
     .ibook-embed .ibook-toolbar.is-rotated-90 .ibook-file-label,
@@ -104,7 +115,10 @@
     .ibook-embed .ibook-toolbar.is-rotated-90 .ibook-howto-btn,
     .ibook-embed .ibook-toolbar.is-rotated-90 .ibook-rotate-btn {
       justify-content: center;
-      white-space: nowrap;
+      padding: 5px 8px;
+      font-size: 10.5px;
+      line-height: 1.25;
+      text-align: center;
     }
 
     .ibook-embed .ibook-toolbar.is-rotated-90 .ibook-status:empty {
@@ -114,7 +128,8 @@
     .ibook-embed .ibook-toolbar.is-rotated-90 .ibook-status {
       grid-column: 1 / -1;
       text-align: center;
-      max-width: 220px;
+      max-width: 180px;
+      font-size: 10px;
       word-break: break-word;
     }
 
@@ -128,7 +143,7 @@
       width: var(--ibook-single-width);
       aspect-ratio: 1.4142 / 1;
       transform-style: preserve-3d;
-      transition: transform 0.22s ease-out;
+      transition: transform 0.22s ease-out, width 0.22s ease-out;
       cursor: pointer;
       touch-action: manipulation;
       z-index: 10;
@@ -145,7 +160,8 @@
     }
 
     .ibook-embed .ibook-body.is-open {
-      transition: transform var(--ibook-anim-speed) cubic-bezier(0.25, 1, 0.5, 1);
+      transition: transform var(--ibook-anim-speed) cubic-bezier(0.25, 1, 0.5, 1),
+                  width 0.22s ease-out;
       box-shadow: none;
     }
 
@@ -577,22 +593,30 @@
 
     @media (max-width: 640px) {
       .ibook-embed {
-        --ibook-single-width: 45%;
+        --ibook-single-width: 48%;
         min-height: 85vw;
-        padding-top: 88px;
-        padding-bottom: 240px;
+        padding-top: 76px;
+        padding-bottom: 220px;
       }
 
       .ibook-embed.is-rotated-90 {
-        padding-right: 120px;
+        --ibook-single-width: 64vw;
+        --ibook-rotated-bar-space: 104px;
+        min-height: 82vh;
+        padding-top: 24px;
+        padding-bottom: 180px;
+      }
+
+      .ibook-embed.is-rotated-90.is-two-col-bar {
+        --ibook-rotated-bar-space: 184px;
       }
 
       .ibook-embed .ibook-toolbar:not(.is-rotated-90) {
-        margin-bottom: 48px;
+        margin-bottom: 42px;
       }
 
       .ibook-embed .ibook-toolbar.is-rotated-90 {
-        right: 8px;
+        right: 6px;
         padding: 4px;
         gap: 4px;
       }
@@ -635,7 +659,7 @@
     }
   </style>
 
-  <!-- 画面全体オーバーレイ（閉じるボタンのみ＋背景・枠線なしの白太字カード） -->
+  <!-- 画面全体オーバーレイ -->
   <style>
     .ibook-picker-backdrop {
       position: fixed;
@@ -1362,18 +1386,19 @@
         return (mod === 90 || mod === 270) ? 90 : 0;
       }
 
-      // 回転中：ウィンドウ高さに合わせて 1列 / 2列 を決定
+      // 90度回転中：ウィンドウ高さに合わせて 1列 / 2列 を決定
       function updateToolbarColumnsForHeight() {
         const is90 = normalizeDeg(rollDeg) === 90;
         if (!toolbarEl) return;
         if (!is90) {
           toolbarEl.classList.remove('is-two-cols');
+          root.classList.remove('is-two-col-bar');
           return;
         }
         const vh = window.innerHeight || document.documentElement.clientHeight || 0;
-        // 5アイテム縦積みで約230px強必要なため、高さ680px未満は2列、680px以上は1列
-        const useTwoCols = vh > 0 && vh < 680;
+        const useTwoCols = vh > 0 && vh < 640;
         toolbarEl.classList.toggle('is-two-cols', useTwoCols);
+        root.classList.toggle('is-two-col-bar', useTwoCols);
       }
 
       function syncToolbarRotationState() {
