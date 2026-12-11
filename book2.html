@@ -21,6 +21,7 @@
       --ibook-thickness: 16px;
       --ibook-anim-speed: 0.75s;
       --ibook-bleed-scale: 1.04;
+      --ibook-crease-opacity: 1;
 
       position: relative;
       width: 100%;
@@ -355,6 +356,7 @@
       left: 0;
       width: 20px;
       background: linear-gradient(90deg, rgba(0, 0, 0, 0.16) 0%, rgba(0, 0, 0, 0.03) 45%, transparent 100%);
+      opacity: var(--ibook-crease-opacity);
       z-index: 5;
       pointer-events: none;
     }
@@ -370,6 +372,7 @@
         rgba(255, 255, 255, 0.06) 50%,
         rgba(0, 0, 0, 0.16) 100%
       );
+      opacity: var(--ibook-crease-opacity);
     }
 
     .ibook-embed .ibook-face--back {
@@ -390,6 +393,7 @@
       right: 0;
       width: 20px;
       background: linear-gradient(-90deg, rgba(0, 0, 0, 0.16) 0%, rgba(0, 0, 0, 0.03) 45%, transparent 100%);
+      opacity: var(--ibook-crease-opacity);
       z-index: 5;
       pointer-events: none;
     }
@@ -406,6 +410,7 @@
         rgba(255, 255, 255, 0.05) 50%,
         rgba(0, 0, 0, 0.16) 100%
       );
+      opacity: var(--ibook-crease-opacity);
     }
 
     .ibook-embed img {
@@ -527,40 +532,40 @@
     }
 
     /* スマホ・タブレット向け（幅1024px以下 または タッチ端末）だけ影を抑える */
-@media (max-width: 1024px), (hover: none) and (pointer: coarse) {
-  .ibook-embed .ibook-face--front::before,
-  .ibook-embed .ibook-face--back::before {
-    width: 10px;
-    opacity: 0.45;
-  }
+    @media (max-width: 1024px), (hover: none) and (pointer: coarse) {
+      .ibook-embed .ibook-face--front::before,
+      .ibook-embed .ibook-face--back::before {
+        width: 10px;
+        opacity: calc(var(--ibook-crease-opacity) * 0.45);
+      }
 
-  .ibook-embed .ibook-cover .ibook-face--front::before,
-  .ibook-embed .ibook-leaf--last-even .ibook-face--back::before {
-    opacity: 0.55;
-  }
+      .ibook-embed .ibook-cover .ibook-face--front::before,
+      .ibook-embed .ibook-leaf--last-even .ibook-face--back::before {
+        opacity: calc(var(--ibook-crease-opacity) * 0.55);
+      }
 
-  .ibook-embed .ibook-body::after {
-    box-shadow: 0 12px 24px 2px rgba(0, 0, 0, 0.16);
-  }
+      .ibook-embed .ibook-body::after {
+        box-shadow: 0 12px 24px 2px rgba(0, 0, 0, 0.16);
+      }
 
-  .ibook-embed .ibook-front-board,
-  .ibook-embed .ibook-back-cover {
-    box-shadow: 0 10px 20px -8px rgba(0, 0, 0, 0.22);
-  }
+      .ibook-embed .ibook-front-board,
+      .ibook-embed .ibook-back-cover {
+        box-shadow: 0 10px 20px -8px rgba(0, 0, 0, 0.22);
+      }
 
-  .ibook-embed .ibook-leaf.ibook-cover,
-  .ibook-embed .ibook-leaf.ibook-leaf--last-even {
-    box-shadow: 0 8px 16px -6px rgba(0, 0, 0, 0.18);
-  }
+      .ibook-embed .ibook-leaf.ibook-cover,
+      .ibook-embed .ibook-leaf.ibook-leaf--last-even {
+        box-shadow: 0 8px 16px -6px rgba(0, 0, 0, 0.18);
+      }
 
-  .ibook-embed .ibook-leaf.ibook-leaf--last-even.is-flipped {
-    box-shadow: -6px 10px 18px -6px rgba(0, 0, 0, 0.2);
-  }
+      .ibook-embed .ibook-leaf.ibook-leaf--last-even.is-flipped {
+        box-shadow: -6px 10px 18px -6px rgba(0, 0, 0, 0.2);
+      }
 
-  .ibook-embed .ibook-leaf.ibook-cover.is-flipped {
-    box-shadow: -6px 8px 14px -6px rgba(0, 0, 0, 0.14);
-  }
-}
+      .ibook-embed .ibook-leaf.ibook-cover.is-flipped {
+        box-shadow: -6px 8px 14px -6px rgba(0, 0, 0, 0.14);
+      }
+    }
   </style>
 
   <!-- 画面全体オーバーレイ（閉じるボタンのみ＋背景・枠線なしの白太字カード） -->
@@ -804,7 +809,6 @@
 
     getPdfjsLib().catch(() => {});
 
-    // URLからライセンスキーを抽出（?key=..., ?123456789012, #123456789012 / #key=... に対応）
     function getLicenseKeyFromUrl() {
       try {
         const url = new URL(window.location.href);
@@ -827,7 +831,6 @@
       return '';
     }
 
-    // JSONPでGASエンドポイントを呼び出す
     function callGasJsonp(gasUrl, queryParams = {}) {
       return new Promise((resolve, reject) => {
         const callbackName = '__ibookJsonpCb_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
@@ -880,7 +883,6 @@
       });
     }
 
-    // w1000 軽量化版URL生成
     function buildImageUrlsFromPageItem(item) {
       if (typeof item === 'string') {
         const id = item.trim();
@@ -1220,6 +1222,13 @@
         const bleedRatio = rawBleed > 1 ? rawBleed / 100 : rawBleed;
         const scale = 1 + Math.min(bleedRatio, 0.35);
         root.style.setProperty('--ibook-bleed-scale', String(scale));
+      }
+
+      // ページ枚数に応じて中央の影（綴じ目グラデーション）の濃さを自動調整
+      function updateCreaseOpacityByPageCount(totalPages) {
+        const count = Math.max(1, Number(totalPages) || 1);
+        const ratio = Math.max(0.25, Math.min(1, 1 - (count - 4) * 0.022));
+        root.style.setProperty('--ibook-crease-opacity', ratio.toFixed(2));
       }
 
       const maxCachedBodyPages = Math.max(6, Number(root.dataset.maxCached) || 24);
@@ -1722,6 +1731,7 @@
         howtoTotalPages = 0;
         isWebpBookMode = false;
         webpTotalPages = 0;
+        updateCreaseOpacityByPageCount(4);
         syncHowtoButtonState();
         imageCache.clear();
         currentStep = 0;
@@ -1734,7 +1744,6 @@
         return gen === loadGeneration;
       }
 
-      // 即時反映（GAS再通信なしでページへ展開）
       async function loadImagePagesBook(pagesList, bookLabel = '') {
         const gen = ++loadGeneration;
         if (!(await resetBookStateForNewSource(gen))) return;
@@ -1751,6 +1760,7 @@
 
         isWebpBookMode = true;
         webpTotalPages = pagesList.length;
+        updateCreaseOpacityByPageCount(webpTotalPages);
 
         buildSkeletonPages(bookBody, webpTotalPages);
         syncLeaves();
@@ -1793,6 +1803,7 @@
 
         isHowtoMode = true;
         howtoTotalPages = HOWTO_PAGES.length;
+        updateCreaseOpacityByPageCount(howtoTotalPages);
         syncHowtoButtonState();
 
         buildSkeletonPages(bookBody, howtoTotalPages);
@@ -1848,6 +1859,7 @@
 
           pdfDoc = loadedDoc;
           totalPdfPages = pdfDoc.numPages;
+          updateCreaseOpacityByPageCount(totalPdfPages);
 
           buildSkeletonPages(bookBody, totalPdfPages);
           syncLeaves();
@@ -2248,7 +2260,6 @@
         });
       }
 
-      // 一覧キャッシュ（メモリ + localStorage）＆先読み
       let cachedFileList = null;
       let cachedFileListAt = 0;
       let inflightListPromise = null;
@@ -2446,14 +2457,12 @@
           cardBtn.addEventListener('click', async () => {
             closePickerModal();
             try {
-              // 1. 一覧取得時に同梱済みの pages があれば GAS 再通信なしで即時反映
               if (Array.isArray(file.pages) && file.pages.length > 0) {
                 const mappedPages = mapPagesToViewerItems(file.pages, file.name);
                 await loadImagePagesBook(mappedPages, file.name);
                 return;
               }
 
-              // 2. pages 未同梱の場合のみフォールバックでキー照会またはPDF取得
               if (statusEl) {
                 delete statusEl.dataset.error;
                 statusEl.textContent = `読み込み中 (${file.name})...`;
@@ -2547,9 +2556,6 @@
         }
       }, { once: true });
 
-      // 起動時処理：
-      // - ライセンスキーあり → 該当WEBP絵本を直接開く
-      // - ライセンスキーなし → 従来の使い方(1.4142:1)を開きつつ、裏側で一覧を先読み
       const licenseKey = getLicenseKeyFromUrl();
       const startupGasUrl = (root.dataset.gasUrl || GAS_WEB_APP_URL || '').trim();
       const pdfUrl = root.dataset.pdfSrc?.trim();
@@ -2579,7 +2585,6 @@
         showHowtoBook();
       }
 
-      // 裏側で一覧を先読み（ボタンを押す前にキャッシュを温める）
       if (startupGasUrl && !startupGasUrl.includes('YOUR_DEPLOYMENT_ID')) {
         setTimeout(() => {
           getCachedDriveList(startupGasUrl).catch(() => {});
