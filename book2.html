@@ -59,6 +59,21 @@
       font-size: 11px;
       color: #64748b;
       z-index: 30;
+      transition: transform 0.25s ease;
+    }
+
+    /* 90度回転時：ツールバーも90度回転し、ウィンドウ右寄せ・上下センタリング */
+    .ibook-embed .ibook-toolbar.is-rotated-90 {
+      position: fixed;
+      top: 50%;
+      right: 12px;
+      left: auto;
+      bottom: auto;
+      margin-bottom: 0;
+      max-width: 82vh;
+      transform: translateY(-50%) rotate(90deg);
+      transform-origin: center center;
+      z-index: 9000;
     }
 
     .ibook-embed .ibook-toolbar button,
@@ -526,8 +541,13 @@
         padding-bottom: 240px;
       }
 
-      .ibook-embed .ibook-toolbar {
+      .ibook-embed .ibook-toolbar:not(.is-rotated-90) {
         margin-bottom: 48px;
+      }
+
+      .ibook-embed .ibook-toolbar.is-rotated-90 {
+        right: 8px;
+        max-width: 88vh;
       }
     }
 
@@ -1197,6 +1217,7 @@
       if (root.dataset.ibookInitialized) return;
       root.dataset.ibookInitialized = 'true';
 
+      const toolbarEl = root.querySelector('.ibook-toolbar');
       const bookBody = root.querySelector('.ibook-body');
       const statusEl = root.querySelector('.ibook-status');
       const frontBoardEl = root.querySelector('.ibook-front-board');
@@ -1224,18 +1245,15 @@
         root.style.setProperty('--ibook-bleed-scale', String(scale));
       }
 
-      // ページ枚数に応じて中央の影（綴じ目グラデーション）の濃さを自動調整
-function updateCreaseOpacityByPageCount(totalPages) {
-  const count = Math.max(1, Number(totalPages) || 1);
-  const isMobileOrTablet = isTouchDevice() || (window.innerWidth || 0) <= 1024;
-
-  // スマホ・タブレットは強めに減衰（下限 0.25）、PCは緩やかに減衰（下限 0.65）
-  const ratio = isMobileOrTablet
-    ? Math.max(0.25, Math.min(1, 1 - (count - 4) * 0.022))
-    : Math.max(0.65, Math.min(1, 1 - (count - 4) * 0.01));
-
-  root.style.setProperty('--ibook-crease-opacity', ratio.toFixed(2));
-}
+      // ページ枚数に応じて中央の影（綴じ目グラデーション）の濃さを自動調整（PCとスマホ・タブレットで減衰率を分離）
+      function updateCreaseOpacityByPageCount(totalPages) {
+        const count = Math.max(1, Number(totalPages) || 1);
+        const isMobileOrTablet = isTouchDevice() || (window.innerWidth || 0) <= 1024;
+        const ratio = isMobileOrTablet
+          ? Math.max(0.25, Math.min(1, 1 - (count - 4) * 0.022))
+          : Math.max(0.65, Math.min(1, 1 - (count - 4) * 0.01));
+        root.style.setProperty('--ibook-crease-opacity', ratio.toFixed(2));
+      }
 
       const maxCachedBodyPages = Math.max(6, Number(root.dataset.maxCached) || 24);
       const imageCache = new Map();
@@ -1292,16 +1310,24 @@ function updateCreaseOpacityByPageCount(totalPages) {
       let pinchMidY = 0;
       let suppressClickOnce = false;
 
+      // 回転は 0° と 90° のみ
       function normalizeDeg(deg) {
-        return ((Math.round(deg) % 360) + 360) % 360;
+        const mod = ((Math.round(deg) % 360) + 360) % 360;
+        return (mod === 90 || mod === 270) ? 90 : 0;
+      }
+
+      function syncToolbarRotationState() {
+        const is90 = normalizeDeg(rollDeg) === 90;
+        toolbarEl?.classList.toggle('is-rotated-90', is90);
       }
 
       function updateRotateButtonLabel() {
         const deg = normalizeDeg(rollDeg);
         if (rotateBtn) {
           rotateBtn.textContent = `↻ 回転 (${deg}°)`;
-          rotateBtn.classList.toggle('is-rotated', deg !== 0);
+          rotateBtn.classList.toggle('is-rotated', deg === 90);
         }
+        syncToolbarRotationState();
       }
 
       function setRollAngle(deg, smooth = true) {
@@ -1311,10 +1337,7 @@ function updateCreaseOpacityByPageCount(totalPages) {
       }
 
       function screenDirToLocalHoverAxes(sx, sy, deg) {
-        const d = normalizeDeg(deg);
-        if (d === 90) return { lx: sy, ly: -sx };
-        if (d === 180) return { lx: -sx, ly: -sy };
-        if (d === 270) return { lx: -sy, ly: sx };
+        if (normalizeDeg(deg) === 90) return { lx: sy, ly: -sx };
         return { lx: sx, ly: sy };
       }
 
@@ -1336,9 +1359,9 @@ function updateCreaseOpacityByPageCount(totalPages) {
 
         manualOverrideActive = false;
         if (angleChanged && nextSnap.angle !== null) {
-          setRollAngle(nextSnap.angle, true);
+          setRollAngle(nextSnap.angle === 90 || nextSnap.angle === 270 ? 90 : 0, true);
         } else {
-          setRollAngle(rollDeg + 90, true);
+          setRollAngle(rollDeg === 90 ? 0 : 90, true);
         }
       }
 
@@ -1422,10 +1445,7 @@ function updateCreaseOpacityByPageCount(totalPages) {
       function getRotatedOpenShiftPercent(deg) {
         const s = getBaseOpenShiftPercent();
         if (s === 0) return { xPct: 0, yPct: 0 };
-        const d = normalizeDeg(deg);
-        if (d === 90) return { xPct: 0, yPct: s };
-        if (d === 180) return { xPct: -s, yPct: 0 };
-        if (d === 270) return { xPct: 0, yPct: -s };
+        if (normalizeDeg(deg) === 90) return { xPct: 0, yPct: s };
         return { xPct: s, yPct: 0 };
       }
 
@@ -1958,7 +1978,7 @@ function updateCreaseOpacityByPageCount(totalPages) {
       rotateBtn?.addEventListener('click', (e) => {
         e.stopPropagation();
         manualOverrideActive = true;
-        setRollAngle(rollDeg + 90, true);
+        setRollAngle(rollDeg === 90 ? 0 : 90, true);
       });
 
       howtoBtn?.addEventListener('click', (e) => {
@@ -2184,12 +2204,14 @@ function updateCreaseOpacityByPageCount(totalPages) {
       window.addEventListener('orientationchange', () => {
         setTimeout(() => {
           handlePossibleOrientationChange();
+          updateCreaseOpacityByPageCount(getActiveTotalPages() || 4);
           applyBodyTransform(false);
         }, 80);
       });
 
       window.addEventListener('resize', () => {
         handlePossibleOrientationChange();
+        updateCreaseOpacityByPageCount(getActiveTotalPages() || 4);
         applyBodyTransform(false);
       });
 
@@ -2214,17 +2236,9 @@ function updateCreaseOpacityByPageCount(totalPages) {
         }
 
         const rect = bookBody.getBoundingClientRect();
-        const deg = normalizeDeg(rollDeg);
-        let isPrevSide = false;
-        if (deg === 90) {
-          isPrevSide = e.clientY < rect.top;
-        } else if (deg === 270) {
-          isPrevSide = e.clientY > rect.bottom;
-        } else if (deg === 180) {
-          isPrevSide = e.clientX > rect.right;
-        } else {
-          isPrevSide = e.clientX < rect.left;
-        }
+        const isPrevSide = normalizeDeg(rollDeg) === 90
+          ? e.clientY < rect.top
+          : e.clientX < rect.left;
 
         if (isPrevSide) {
           currentStep = Math.max(0, currentStep - 1);
