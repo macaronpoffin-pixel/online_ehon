@@ -22,7 +22,7 @@
       --ibook-anim-speed: 0.75s;
       --ibook-bleed-scale: 1.04;
       --ibook-crease-opacity: 1;
-      --ibook-rotated-bar-space: 112px;
+      --ibook-rotated-right-gutter: 76px;
 
       position: relative;
       width: 100%;
@@ -44,14 +44,15 @@
 
     /* 90度回転時：本を大きく表示し、右端ツールバーと重ならないよう余白を確保 */
     .ibook-embed.is-rotated-90 {
-      --ibook-single-width: clamp(210px, 58vw, 460px);
-      min-height: max(420px, 82vh);
-      padding-right: var(--ibook-rotated-bar-space);
+      --ibook-single-width: clamp(220px, 62vw, 480px);
+      min-height: max(460px, 86vh);
+      padding-top: 24px;
       padding-bottom: 180px;
+      padding-right: var(--ibook-rotated-right-gutter);
     }
 
     .ibook-embed.is-rotated-90.is-two-col-bar {
-      --ibook-rotated-bar-space: 196px;
+      --ibook-rotated-right-gutter: 126px;
     }
 
     .ibook-embed *,
@@ -75,50 +76,42 @@
       z-index: 30;
     }
 
-    /* 90度回転時：ウィンドウ右寄せ・上下センタリング（高さに応じて1列/2列） */
+    /* 90度回転時：画面右端・上下中央に配置し、文字・ボタンも90度回転（高さで1列/2列） */
     .ibook-embed .ibook-toolbar.is-rotated-90 {
       position: fixed;
       top: 50%;
-      right: 8px;
+      right: 0;
       left: auto;
       bottom: auto;
       margin-bottom: 0;
-      transform: translateY(-50%);
       display: grid;
       grid-auto-flow: row;
-      grid-template-columns: minmax(0, 1fr);
+      grid-template-columns: repeat(5, auto);
       gap: 6px;
       align-items: center;
-      justify-items: stretch;
-      max-height: calc(100dvh - 24px);
-      overflow-y: auto;
-      padding: 6px;
-      border-radius: 10px;
-      background: rgba(255, 255, 255, 0.94);
-      border: 1px solid #e2e8f0;
-      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+      justify-items: center;
+      transform: translate(calc(50% - 26px), -50%) rotate(90deg);
+      transform-origin: center center;
+      max-width: calc(100dvh - 28px);
+      padding: 4px;
+      background: transparent;
+      border: none;
+      box-shadow: none;
       z-index: 9000;
     }
 
     .ibook-embed .ibook-toolbar.is-rotated-90.is-two-cols {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(3, auto);
+      transform: translate(calc(50% - 54px), -50%) rotate(90deg);
     }
 
-    .ibook-embed .ibook-toolbar.is-rotated-90 .ibook-zoom-controls {
-      justify-content: center;
-      padding: 2px 4px;
-      gap: 2px;
-    }
-
+    .ibook-embed .ibook-toolbar.is-rotated-90 .ibook-zoom-controls,
     .ibook-embed .ibook-toolbar.is-rotated-90 .ibook-file-label,
     .ibook-embed .ibook-toolbar.is-rotated-90 .ibook-gdrive-btn,
     .ibook-embed .ibook-toolbar.is-rotated-90 .ibook-howto-btn,
     .ibook-embed .ibook-toolbar.is-rotated-90 .ibook-rotate-btn {
-      justify-content: center;
-      padding: 5px 8px;
-      font-size: 10.5px;
-      line-height: 1.25;
-      text-align: center;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
 
     .ibook-embed .ibook-toolbar.is-rotated-90 .ibook-status:empty {
@@ -128,7 +121,7 @@
     .ibook-embed .ibook-toolbar.is-rotated-90 .ibook-status {
       grid-column: 1 / -1;
       text-align: center;
-      max-width: 180px;
+      max-width: 240px;
       font-size: 10px;
       word-break: break-word;
     }
@@ -600,15 +593,15 @@
       }
 
       .ibook-embed.is-rotated-90 {
-        --ibook-single-width: 64vw;
-        --ibook-rotated-bar-space: 104px;
-        min-height: 82vh;
+        --ibook-single-width: 68vw;
+        --ibook-rotated-right-gutter: 72px;
+        min-height: 84vh;
         padding-top: 24px;
         padding-bottom: 180px;
       }
 
       .ibook-embed.is-rotated-90.is-two-col-bar {
-        --ibook-rotated-bar-space: 184px;
+        --ibook-rotated-right-gutter: 118px;
       }
 
       .ibook-embed .ibook-toolbar:not(.is-rotated-90) {
@@ -616,9 +609,12 @@
       }
 
       .ibook-embed .ibook-toolbar.is-rotated-90 {
-        right: 6px;
-        padding: 4px;
         gap: 4px;
+        transform: translate(calc(50% - 24px), -50%) rotate(90deg);
+      }
+
+      .ibook-embed .ibook-toolbar.is-rotated-90.is-two-cols {
+        transform: translate(calc(50% - 48px), -50%) rotate(90deg);
       }
     }
 
@@ -1386,7 +1382,7 @@
         return (mod === 90 || mod === 270) ? 90 : 0;
       }
 
-      // 90度回転中：ウィンドウ高さに合わせて 1列 / 2列 を決定
+      // 90度回転中：ウィンドウ高さ（innerHeight）に合わせて 1列 / 2列 を決定
       function updateToolbarColumnsForHeight() {
         const is90 = normalizeDeg(rollDeg) === 90;
         if (!toolbarEl) return;
