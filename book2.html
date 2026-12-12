@@ -722,6 +722,12 @@
       z-index: 100000;
     }
 
+    /* 回転時：×ボタンを少し上へ逃がして絵本画像と重ならないようにする */
+    .ibook-picker-backdrop.is-rotated-90 .ibook-picker-close {
+      top: 6px;
+      right: 12px;
+    }
+
     .ibook-picker-close:hover {
       opacity: 0.75;
     }
@@ -744,14 +750,14 @@
       height: 0;
     }
 
-    /* 回転時：一覧を1列（横並び・指スワイプ＆ホイールスクロール対応）にする */
+    /* 回転時：一覧を1列（横並び・指スワイプ＆ホイールスクロール対応）にし、画像を約1.25倍に拡大 */
     .ibook-picker-dialog.is-rotated-90 .ibook-picker-list {
       display: flex;
       flex-direction: row;
       flex-wrap: nowrap;
       align-items: flex-start;
-      gap: 14px;
-      padding: 14px 18px;
+      gap: 16px;
+      padding: 18px 18px 14px;
       overflow-x: auto;
       overflow-y: hidden;
       scroll-snap-type: x proximity;
@@ -760,8 +766,8 @@
     }
 
     .ibook-picker-dialog.is-rotated-90 .ibook-picker-card {
-      flex: 0 0 156px;
-      width: 156px;
+      flex: 0 0 196px;
+      width: 196px;
       scroll-snap-align: start;
     }
 
@@ -845,8 +851,8 @@
       }
 
       .ibook-picker-dialog.is-rotated-90 .ibook-picker-card {
-        flex: 0 0 138px;
-        width: 138px;
+        flex: 0 0 172px;
+        width: 172px;
       }
     }
   </style>
