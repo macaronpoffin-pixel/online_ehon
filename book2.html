@@ -1454,6 +1454,13 @@
       let pinchMidY = 0;
       let suppressClickOnce = false;
 
+      let modalTouchActive = false;
+      let modalTouchStartX = 0;
+      let modalTouchStartY = 0;
+      let modalLastTouchX = 0;
+      let modalTouchMoved = false;
+      let modalSwipedHorizontal = false;
+
       function isPickerModalOpen() {
         return Boolean(pickerBackdrop?.classList.contains('is-open'));
       }
@@ -2176,14 +2183,73 @@
 
       pickerBackdrop?.addEventListener('touchstart', (e) => {
         e.stopPropagation();
+        if (!isPickerModalOpen() || e.touches.length !== 1) return;
+        const t = e.touches[0];
+        modalTouchActive = true;
+        modalTouchStartX = t.clientX;
+        modalTouchStartY = t.clientY;
+        modalLastTouchX = t.clientX;
+        modalTouchMoved = false;
+        modalSwipedHorizontal = false;
       }, { passive: true });
 
       pickerBackdrop?.addEventListener('touchmove', (e) => {
         e.stopPropagation();
-        if (!e.target?.closest?.('.ibook-picker-list')) {
+        if (!isPickerModalOpen()) {
+          if (!e.target?.closest?.('.ibook-picker-list')) {
+            e.preventDefault();
+          }
+          return;
+        }
+
+        if (!modalTouchActive || e.touches.length !== 1 || !pickerListEl) {
+          if (!e.target?.closest?.('.ibook-picker-list')) {
+            e.preventDefault();
+          }
+          return;
+        }
+
+        const t = e.touches[0];
+        const totalDx = t.clientX - modalTouchStartX;
+        const totalDy = t.clientY - modalTouchStartY;
+        if (Math.hypot(totalDx, totalDy) > 8) {
+          modalTouchMoved = true;
+        }
+
+        if (normalizeDeg(rollDeg) === 90) {
+          const stepDx = t.clientX - modalLastTouchX;
+          modalLastTouchX = t.clientX;
+          if (Math.abs(totalDx) > 6 && Math.abs(totalDx) >= Math.abs(totalDy) * 0.7) {
+            modalSwipedHorizontal = true;
+            e.preventDefault();
+            pickerListEl.scrollLeft -= stepDx;
+          }
+        } else if (!e.target?.closest?.('.ibook-picker-list')) {
           e.preventDefault();
         }
       }, { passive: false });
+
+      pickerBackdrop?.addEventListener('touchend', (e) => {
+        e.stopPropagation();
+        if (!modalTouchActive || !isPickerModalOpen()) {
+          modalTouchActive = false;
+          return;
+        }
+
+        const wasTap = !modalTouchMoved && !modalSwipedHorizontal;
+        const targetEl = e.target;
+        modalTouchActive = false;
+
+        if (!wasTap) return;
+        if (targetEl?.closest?.('.ibook-picker-list')) return;
+        if (targetEl?.closest?.('.ibook-picker-close')) return;
+
+        closePickerModal();
+      }, { passive: true });
+
+      pickerBackdrop?.addEventListener('touchcancel', () => {
+        modalTouchActive = false;
+      }, { passive: true });
 
       pickerBackdrop?.addEventListener('wheel', (e) => {
         e.stopPropagation();
@@ -2590,6 +2656,7 @@
 
       function closePickerModal() {
         stopPickerPrefetch();
+        modalTouchActive = false;
         pickerBackdrop?.classList.remove('is-open');
         unlockBackgroundScroll();
         handlePossibleOrientationChange();
@@ -2714,6 +2781,7 @@
         isPointerInside = false;
         hoverRotateX = 0;
         hoverRotateY = 0;
+        modalTouchActive = false;
         bookBody.classList.remove('is-hovering', 'is-panning', 'is-pinching');
 
         syncPickerRotationState();
