@@ -755,7 +755,7 @@
       height: 0;
     }
 
-/* 回転時：一覧を1列（横並び・指スワイプ＆ホイールスクロール対応）にし、滑らかにスクロール */
+    /* 回転時：一覧を1列（横並び・指スワイプ＆ホイールスクロール対応）にし、画像を約1.25倍に拡大 */
     .ibook-picker-dialog.is-rotated-90 .ibook-picker-list {
       display: flex;
       flex-direction: row;
@@ -768,25 +768,8 @@
       -webkit-overflow-scrolling: touch;
       overscroll-behavior: contain;
       touch-action: pan-x;
-      transform: translateZ(0);
-      will-change: scroll-position;
     }
 
-    .ibook-picker-dialog.is-rotated-90 .ibook-picker-card {
-      flex: 0 0 196px;
-      width: 196px;
-      transform: translateZ(0);
-      will-change: transform;
-    }
-
-    .ibook-picker-dialog.is-rotated-90 .ibook-picker-card:hover,
-    .ibook-picker-dialog.is-rotated-90 .ibook-picker-card:focus-visible {
-      transform: translate3d(0, -2px, 0);
-    }
-
-    .ibook-picker-dialog.is-rotated-90 .ibook-picker-thumb-img {
-      transform: translateZ(0);
-    }
     .ibook-picker-dialog.is-rotated-90 .ibook-picker-card {
       flex: 0 0 196px;
       width: 196px;
@@ -821,7 +804,7 @@
       outline: none;
     }
 
-    /* ロック中：絵の彩度を50%に下げ、絵の上に透明度60%の黒（rgba 0.4）を重ねる（透明度・ぴょこぴょこは維持） */
+    /* ロック中：絵の彩度を50%に下げ、絵の上に黒40%を重ねる（透明度・ぴょこぴょこは維持） */
     .ibook-picker-card.is-locked {
       opacity: 1;
       cursor: not-allowed;
@@ -2191,18 +2174,27 @@
         setZoomAtPoint(zoomScale + delta, e.clientX, e.clientY, false);
       }, { passive: false });
 
+      pickerBackdrop?.addEventListener('touchstart', (e) => {
+        e.stopPropagation();
+      }, { passive: true });
+
       pickerBackdrop?.addEventListener('touchmove', (e) => {
+        e.stopPropagation();
         if (!e.target?.closest?.('.ibook-picker-list')) {
           e.preventDefault();
         }
       }, { passive: false });
 
+      pickerBackdrop?.addEventListener('wheel', (e) => {
+        e.stopPropagation();
+      }, { passive: true });
+
       pickerListEl?.addEventListener('wheel', (e) => {
+        e.stopPropagation();
         if (normalizeDeg(rollDeg) !== 90) return;
         const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
         if (Math.abs(delta) < 0.5) return;
         e.preventDefault();
-        e.stopPropagation();
         pickerListEl.scrollLeft += delta;
       }, { passive: false });
 
@@ -2583,11 +2575,13 @@
         prevBodyOverflow = document.body.style.overflow;
         document.documentElement.style.overflow = 'hidden';
         document.body.style.overflow = 'hidden';
+        root.style.pointerEvents = 'none';
       }
 
       function unlockBackgroundScroll() {
         document.documentElement.style.overflow = prevHtmlOverflow;
         document.body.style.overflow = prevBodyOverflow;
+        root.style.pointerEvents = '';
       }
 
       function stopPickerPrefetch() {
