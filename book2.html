@@ -692,12 +692,13 @@
       transition: transform 0.2s ease;
     }
 
-    /* 回転時：モーダル本体も90度回転 */
+    /* 回転時：モーダル本体も90度回転し、スワイプ範囲外タップで閉じられるよう外枠は pointer-events: none */
     .ibook-picker-dialog.is-rotated-90 {
       width: min(86vh, 640px);
       max-width: min(86vh, 640px);
-      max-height: min(92vw, 520px);
+      max-height: min(95vw, 560px);
       transform: rotate(90deg);
+      pointer-events: none;
     }
 
     .ibook-picker-header {
@@ -707,6 +708,7 @@
       padding: 0;
       border: none;
       background: transparent;
+      pointer-events: none;
     }
 
     .ibook-picker-close {
@@ -723,6 +725,7 @@
       text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
       z-index: 100000;
       touch-action: manipulation;
+      pointer-events: auto;
     }
 
     /* 回転時：×ボタンを上へ逃がして絵本画像と重ならないようにする */
@@ -747,6 +750,7 @@
       -ms-overflow-style: none;
       overscroll-behavior: contain;
       touch-action: pan-y pinch-zoom;
+      pointer-events: auto;
     }
 
     .ibook-picker-list::-webkit-scrollbar {
@@ -755,24 +759,31 @@
       height: 0;
     }
 
-    /* 回転時：一覧を1列（横並び・指スワイプ＆ホイールスクロール対応）にし、画像を約1.25倍に拡大 */
+    /* 回転時：スワイプ範囲を広げ、一覧を1列（横並び・指スワイプ＆ホイールスクロール対応）にする */
     .ibook-picker-dialog.is-rotated-90 .ibook-picker-list {
       display: flex;
       flex-direction: row;
       flex-wrap: nowrap;
       align-items: flex-start;
       gap: 16px;
-      padding: 18px 18px 14px;
+      padding: 28px 24px 24px;
       overflow-x: auto;
       overflow-y: hidden;
       -webkit-overflow-scrolling: touch;
       overscroll-behavior: contain;
       touch-action: pan-x;
+      pointer-events: auto;
     }
 
     .ibook-picker-dialog.is-rotated-90 .ibook-picker-card {
       flex: 0 0 196px;
       width: 196px;
+      transition: none;
+      pointer-events: auto;
+    }
+
+    .ibook-picker-dialog.is-rotated-90 .ibook-picker-thumb-wrap {
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.25);
     }
 
     .ibook-picker-card {
@@ -793,6 +804,7 @@
       transition: transform 0.14s ease, opacity 0.14s ease;
       box-sizing: border-box;
       touch-action: manipulation;
+      pointer-events: auto;
     }
 
     .ibook-picker-card:hover,
@@ -1453,13 +1465,6 @@
       let pinchMidX = 0;
       let pinchMidY = 0;
       let suppressClickOnce = false;
-
-      let modalTouchActive = false;
-      let modalTouchStartX = 0;
-      let modalTouchStartY = 0;
-      let modalLastTouchX = 0;
-      let modalTouchMoved = false;
-      let modalSwipedHorizontal = false;
 
       function isPickerModalOpen() {
         return Boolean(pickerBackdrop?.classList.contains('is-open'));
@@ -2183,77 +2188,21 @@
 
       pickerBackdrop?.addEventListener('touchstart', (e) => {
         e.stopPropagation();
-        if (!isPickerModalOpen() || e.touches.length !== 1) return;
-        const t = e.touches[0];
-        modalTouchActive = true;
-        modalTouchStartX = t.clientX;
-        modalTouchStartY = t.clientY;
-        modalLastTouchX = t.clientX;
-        modalTouchMoved = false;
-        modalSwipedHorizontal = false;
       }, { passive: true });
 
       pickerBackdrop?.addEventListener('touchmove', (e) => {
         e.stopPropagation();
-        if (!isPickerModalOpen()) {
-          if (!e.target?.closest?.('.ibook-picker-list')) {
-            e.preventDefault();
-          }
-          return;
-        }
-
-        if (!modalTouchActive || e.touches.length !== 1 || !pickerListEl) {
-          if (!e.target?.closest?.('.ibook-picker-list')) {
-            e.preventDefault();
-          }
-          return;
-        }
-
-        const t = e.touches[0];
-        const totalDx = t.clientX - modalTouchStartX;
-        const totalDy = t.clientY - modalTouchStartY;
-        if (Math.hypot(totalDx, totalDy) > 8) {
-          modalTouchMoved = true;
-        }
-
-        if (normalizeDeg(rollDeg) === 90) {
-          const stepDx = t.clientX - modalLastTouchX;
-          modalLastTouchX = t.clientX;
-          if (Math.abs(totalDx) > 6 && Math.abs(totalDx) >= Math.abs(totalDy) * 0.7) {
-            modalSwipedHorizontal = true;
-            e.preventDefault();
-            pickerListEl.scrollLeft -= stepDx;
-          }
-        } else if (!e.target?.closest?.('.ibook-picker-list')) {
+        if (!e.target?.closest?.('.ibook-picker-list')) {
           e.preventDefault();
         }
       }, { passive: false });
 
-      pickerBackdrop?.addEventListener('touchend', (e) => {
-        e.stopPropagation();
-        if (!modalTouchActive || !isPickerModalOpen()) {
-          modalTouchActive = false;
-          return;
-        }
-
-        const wasTap = !modalTouchMoved && !modalSwipedHorizontal;
-        const targetEl = e.target;
-        modalTouchActive = false;
-
-        if (!wasTap) return;
-        if (targetEl?.closest?.('.ibook-picker-list')) return;
-        if (targetEl?.closest?.('.ibook-picker-close')) return;
-
-        closePickerModal();
-      }, { passive: true });
-
-      pickerBackdrop?.addEventListener('touchcancel', () => {
-        modalTouchActive = false;
-      }, { passive: true });
-
       pickerBackdrop?.addEventListener('wheel', (e) => {
         e.stopPropagation();
-      }, { passive: true });
+        if (!e.target?.closest?.('.ibook-picker-list')) {
+          e.preventDefault();
+        }
+      }, { passive: false });
 
       pickerListEl?.addEventListener('wheel', (e) => {
         e.stopPropagation();
@@ -2656,7 +2605,6 @@
 
       function closePickerModal() {
         stopPickerPrefetch();
-        modalTouchActive = false;
         pickerBackdrop?.classList.remove('is-open');
         unlockBackgroundScroll();
         handlePossibleOrientationChange();
@@ -2744,6 +2692,7 @@
           const img = document.createElement('img');
           img.className = 'ibook-picker-thumb-img';
           img.referrerPolicy = 'no-referrer';
+          img.decoding = 'async';
           img.src = thumbUrl;
           img.alt = altText;
           img.loading = 'eager';
@@ -2781,7 +2730,6 @@
         isPointerInside = false;
         hoverRotateX = 0;
         hoverRotateY = 0;
-        modalTouchActive = false;
         bookBody.classList.remove('is-hovering', 'is-panning', 'is-pinching');
 
         syncPickerRotationState();
