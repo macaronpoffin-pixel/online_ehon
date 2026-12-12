@@ -722,7 +722,7 @@
       z-index: 100000;
     }
 
-    /* 回転時：×ボタンを少し上へ逃がして絵本画像と重ならないようにする */
+    /* 回転時：×ボタンを上へ逃がして絵本画像と重ならないようにする */
     .ibook-picker-backdrop.is-rotated-90 .ibook-picker-close {
       top: -10px;
       right: 12px;
@@ -751,22 +751,22 @@
     }
 
     /* 回転時：一覧を1列（横並び・指スワイプ＆ホイールスクロール対応）にし、画像を約1.25倍に拡大 */
-.ibook-picker-dialog.is-rotated-90 .ibook-picker-list {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
-  align-items: flex-start;
-  gap: 16px;
-  padding: 18px 18px 14px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  -webkit-overflow-scrolling: touch;
-}
+    .ibook-picker-dialog.is-rotated-90 .ibook-picker-list {
+      display: flex;
+      flex-direction: row;
+      flex-wrap: nowrap;
+      align-items: flex-start;
+      gap: 16px;
+      padding: 18px 18px 14px;
+      overflow-x: auto;
+      overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
+    }
 
-.ibook-picker-dialog.is-rotated-90 .ibook-picker-card {
-  flex: 0 0 196px;
-  width: 196px;
-}
+    .ibook-picker-dialog.is-rotated-90 .ibook-picker-card {
+      flex: 0 0 196px;
+      width: 196px;
+    }
 
     .ibook-picker-card {
       width: 100%;
@@ -795,6 +795,26 @@
       border: none;
       box-shadow: none;
       outline: none;
+    }
+
+/* ロック中：絵の彩度を50%に下げ、絵の上に透明度50%の黒を重ねる（透明度・マウスオーバーのぴょこぴょこは維持） */
+    .ibook-picker-card.is-locked {
+      opacity: 1;
+      cursor: not-allowed;
+    }
+
+    .ibook-picker-card.is-locked .ibook-picker-thumb-wrap::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.4);
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .ibook-picker-card.is-locked .ibook-picker-thumb-img,
+    .ibook-picker-card.is-locked .ibook-picker-thumb-placeholder {
+      filter: saturate(50%);
     }
 
     .ibook-picker-thumb-wrap {
@@ -1078,6 +1098,9 @@
       return rawList
         .map((item, idx) => {
           if (!item || typeof item !== 'object') return null;
+          const serial = item.serial !== undefined && item.serial !== null && item.serial !== ''
+            ? Number(item.serial)
+            : idx;
           const id = String(item.id || item.fileId || item.licenseKey || idx).trim();
           const name = String(item.name || item.folderName || item.title || `絵本 ${idx + 1}`).trim();
           const licenseKey = String(item.licenseKey || item.key || '').trim();
@@ -1091,7 +1114,7 @@
             item.coverUrl ||
             (firstPageId ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(firstPageId)}&sz=w400` : '')
           ).trim();
-          return { id, name, licenseKey, thumb, pages };
+          return { id, serial, name, licenseKey, thumb, pages };
         })
         .filter(Boolean);
     }
@@ -1422,7 +1445,6 @@
       let pinchMidY = 0;
       let suppressClickOnce = false;
 
-      // 回転は 0° と 90° のみ
       function normalizeDeg(deg) {
         const mod = ((Math.round(deg) % 360) + 360) % 360;
         return (mod === 90 || mod === 270) ? 90 : 0;
@@ -1434,7 +1456,6 @@
         pickerDialogEl?.classList.toggle('is-rotated-90', is90);
       }
 
-      // 90度回転中：ウィンドウ高さ（innerHeight）に合わせて 1列 / 2列 を決定
       function updateToolbarColumnsForHeight() {
         const is90 = normalizeDeg(rollDeg) === 90;
         if (!toolbarEl) return;
@@ -1516,7 +1537,6 @@
         return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, rounded));
       }
 
-      // ズーム倍率100%以下でも位置移動（パン）を許可
       function clampPan(targetX, targetY, scale = zoomScale) {
         const effectiveScale = Math.max(0.6, scale || 1);
         const bodyRect = bookBody.getBoundingClientRect();
@@ -1582,7 +1602,6 @@
         return { xPct: s, yPct: 0 };
       }
 
-      // 最終ページも含め、要素中心（center center）を回転軸として角度・拡大縮小・位置を適用
       function applyBodyTransform(smooth = true) {
         applyClampedPan();
 
@@ -2141,7 +2160,6 @@
         setZoomAtPoint(zoomScale + delta, e.clientX, e.clientY, false);
       }, { passive: false });
 
-      // 回転中のモーダル一覧をPCのマウスホイールで横スクロール
       pickerListEl?.addEventListener('wheel', (e) => {
         if (normalizeDeg(rollDeg) !== 90) return;
         const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
@@ -2151,7 +2169,6 @@
         pickerListEl.scrollLeft += delta;
       }, { passive: false });
 
-      // ズーム倍率に関わらずドラッグで移動可能
       bookBody.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
         isDragging = true;
@@ -2509,6 +2526,12 @@
         return inflightListPromise;
       }
 
+      function getMasterKeyFromFiles(files) {
+        if (!Array.isArray(files) || files.length === 0) return '';
+        const serialZeroItem = files.find((f) => Number(f.serial) === 0) || files[0] || null;
+        return String(serialZeroItem?.licenseKey || '').trim();
+      }
+
       function stopPickerPrefetch() {
         pickerPrefetchSessionId++;
       }
@@ -2613,16 +2636,39 @@
         thumbWrap.appendChild(ph);
       }
 
+      function isItemUnlockedByUrlKey(file, urlKey, masterKey) {
+        const isSerialZero = Number(file.serial) === 0;
+        if (masterKey && urlKey && urlKey === masterKey) {
+          return true;
+        }
+        if (isSerialZero) {
+          return true;
+        }
+        if (!urlKey) {
+          return false;
+        }
+        return Boolean(file.licenseKey && file.licenseKey === urlKey);
+      }
+
       function openPickerModal(files, gasUrl) {
         if (!pickerBackdrop || !pickerListEl) return;
         syncPickerRotationState();
         const sessionId = ++pickerPrefetchSessionId;
         pickerListEl.innerHTML = '';
 
+        const urlKey = getLicenseKeyFromUrl().trim();
+        const masterKey = getMasterKeyFromFiles(files);
+
         files.forEach((file) => {
+          const unlocked = isItemUnlockedByUrlKey(file, urlKey, masterKey);
+
           const cardBtn = document.createElement('button');
           cardBtn.type = 'button';
           cardBtn.className = 'ibook-picker-card';
+          if (!unlocked) {
+            cardBtn.classList.add('is-locked');
+            cardBtn.setAttribute('aria-disabled', 'true');
+          }
           cardBtn.setAttribute('aria-label', `${file.name} を開く`);
 
           const thumbWrap = document.createElement('div');
@@ -2637,6 +2683,7 @@
           cardBtn.appendChild(titleEl);
 
           cardBtn.addEventListener('click', async () => {
+            if (!unlocked) return;
             closePickerModal();
             try {
               if (Array.isArray(file.pages) && file.pages.length > 0) {
@@ -2746,36 +2793,65 @@
       const startupGasUrl = (root.dataset.gasUrl || GAS_WEB_APP_URL || '').trim();
       const pdfUrl = root.dataset.pdfSrc?.trim();
 
-      if (licenseKey) {
+      async function initInitialBook() {
+        if (!licenseKey) {
+          if (pdfUrl) {
+            await loadPdfSource(pdfUrl, pdfUrl);
+          } else if (HOWTO_PAGES.length > 0) {
+            await showHowtoBook();
+          }
+          if (startupGasUrl && !startupGasUrl.includes('YOUR_DEPLOYMENT_ID')) {
+            setTimeout(() => {
+              getCachedDriveList(startupGasUrl).catch(() => {});
+            }, 120);
+          }
+          return;
+        }
+
         if (statusEl) {
           delete statusEl.dataset.error;
           statusEl.textContent = 'ライセンスキーを照会中...';
         }
-        fetchBookByLicenseKey(startupGasUrl, licenseKey)
-          .then((bookData) => {
-            loadImagePagesBook(bookData.pages, bookData.title);
-          })
-          .catch((err) => {
-            console.error('ライセンスキー読込エラー:', err);
-            if (statusEl) {
-              statusEl.dataset.error = '1';
-              statusEl.textContent = `ライセンスキー読込失敗: ${err.message}`;
-            }
+
+        let masterKey = '';
+        if (startupGasUrl && !startupGasUrl.includes('YOUR_DEPLOYMENT_ID')) {
+          try {
+            const list = await getCachedDriveList(startupGasUrl);
+            masterKey = getMasterKeyFromFiles(list);
+          } catch (_) {}
+        }
+
+        if (masterKey && licenseKey === masterKey) {
+          if (HOWTO_PAGES.length > 0) {
+            await showHowtoBook();
+          } else if (pdfUrl) {
+            await loadPdfSource(pdfUrl, pdfUrl);
+          }
+          return;
+        }
+
+        try {
+          const bookData = await fetchBookByLicenseKey(startupGasUrl, licenseKey);
+          if (Number(bookData.serial) === 0 && !masterKey) {
             if (HOWTO_PAGES.length > 0) {
-              showHowtoBook();
+              await showHowtoBook();
             }
-          });
-      } else if (pdfUrl) {
-        loadPdfSource(pdfUrl, pdfUrl);
-      } else if (HOWTO_PAGES.length > 0) {
-        showHowtoBook();
+            return;
+          }
+          await loadImagePagesBook(bookData.pages, bookData.title);
+        } catch (err) {
+          console.error('ライセンスキー読込エラー:', err);
+          if (statusEl) {
+            statusEl.dataset.error = '1';
+            statusEl.textContent = `ライセンスキー読込失敗: ${err.message}`;
+          }
+          if (HOWTO_PAGES.length > 0) {
+            await showHowtoBook();
+          }
+        }
       }
 
-      if (startupGasUrl && !startupGasUrl.includes('YOUR_DEPLOYMENT_ID')) {
-        setTimeout(() => {
-          getCachedDriveList(startupGasUrl).catch(() => {});
-        }, 120);
-      }
+      initInitialBook();
     }
 
     document.querySelectorAll('.ibook-embed[data-ibook]').forEach(initBookInteraction);
