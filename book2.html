@@ -755,7 +755,7 @@
       height: 0;
     }
 
-    /* 回転時：一覧を1列（横並び・指スワイプ＆ホイールスクロール対応）にし、画像を約1.25倍に拡大 */
+/* 回転時：一覧を1列（横並び・指スワイプ＆ホイールスクロール対応）にし、滑らかにスクロール */
     .ibook-picker-dialog.is-rotated-90 .ibook-picker-list {
       display: flex;
       flex-direction: row;
@@ -767,9 +767,26 @@
       overflow-y: hidden;
       -webkit-overflow-scrolling: touch;
       overscroll-behavior: contain;
-      touch-action: pan-x pinch-zoom;
+      touch-action: pan-x;
+      transform: translateZ(0);
+      will-change: scroll-position;
     }
 
+    .ibook-picker-dialog.is-rotated-90 .ibook-picker-card {
+      flex: 0 0 196px;
+      width: 196px;
+      transform: translateZ(0);
+      will-change: transform;
+    }
+
+    .ibook-picker-dialog.is-rotated-90 .ibook-picker-card:hover,
+    .ibook-picker-dialog.is-rotated-90 .ibook-picker-card:focus-visible {
+      transform: translate3d(0, -2px, 0);
+    }
+
+    .ibook-picker-dialog.is-rotated-90 .ibook-picker-thumb-img {
+      transform: translateZ(0);
+    }
     .ibook-picker-dialog.is-rotated-90 .ibook-picker-card {
       flex: 0 0 196px;
       width: 196px;
