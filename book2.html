@@ -667,6 +667,8 @@
       padding: 16px;
       z-index: 99999;
       box-sizing: border-box;
+      overscroll-behavior: contain;
+      touch-action: none;
     }
 
     .ibook-picker-backdrop.is-open {
@@ -720,6 +722,7 @@
       padding: 4px 8px;
       text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
       z-index: 100000;
+      touch-action: manipulation;
     }
 
     /* 回転時：×ボタンを上へ逃がして絵本画像と重ならないようにする */
@@ -742,6 +745,8 @@
       gap: 14px;
       scrollbar-width: none;
       -ms-overflow-style: none;
+      overscroll-behavior: contain;
+      touch-action: pan-y pinch-zoom;
     }
 
     .ibook-picker-list::-webkit-scrollbar {
@@ -761,6 +766,8 @@
       overflow-x: auto;
       overflow-y: hidden;
       -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+      touch-action: pan-x pinch-zoom;
     }
 
     .ibook-picker-dialog.is-rotated-90 .ibook-picker-card {
@@ -797,7 +804,7 @@
       outline: none;
     }
 
-/* ロック中：絵の彩度を50%に下げ、絵の上に透明度50%の黒を重ねる（透明度・マウスオーバーのぴょこぴょこは維持） */
+    /* ロック中：絵の彩度を50%に下げ、絵の上に透明度60%の黒（rgba 0.4）を重ねる（透明度・ぴょこぴょこは維持） */
     .ibook-picker-card.is-locked {
       opacity: 1;
       cursor: not-allowed;
@@ -1417,6 +1424,8 @@
       let backgroundPrefetchStopped = false;
       let loadGeneration = 0;
       let pickerPrefetchSessionId = 0;
+      let prevHtmlOverflow = '';
+      let prevBodyOverflow = '';
 
       let renderQueueChain = Promise.resolve();
       const highResQueue = [];
@@ -1444,6 +1453,10 @@
       let pinchMidX = 0;
       let pinchMidY = 0;
       let suppressClickOnce = false;
+
+      function isPickerModalOpen() {
+        return Boolean(pickerBackdrop?.classList.contains('is-open'));
+      }
 
       function normalizeDeg(deg) {
         const mod = ((Math.round(deg) % 360) + 360) % 360;
@@ -2154,10 +2167,17 @@
       });
 
       root.addEventListener('wheel', (e) => {
+        if (isPickerModalOpen()) return;
         if (Math.abs(e.deltaY) < 1) return;
         e.preventDefault();
         const delta = e.deltaY < 0 ? ZOOM_STEP * 0.65 : -ZOOM_STEP * 0.65;
         setZoomAtPoint(zoomScale + delta, e.clientX, e.clientY, false);
+      }, { passive: false });
+
+      pickerBackdrop?.addEventListener('touchmove', (e) => {
+        if (!e.target?.closest?.('.ibook-picker-list')) {
+          e.preventDefault();
+        }
       }, { passive: false });
 
       pickerListEl?.addEventListener('wheel', (e) => {
@@ -2170,6 +2190,7 @@
       }, { passive: false });
 
       bookBody.addEventListener('mousedown', (e) => {
+        if (isPickerModalOpen()) return;
         if (e.button !== 0) return;
         isDragging = true;
         dragMoved = false;
@@ -2182,6 +2203,7 @@
       });
 
       window.addEventListener('mousemove', (e) => {
+        if (isPickerModalOpen()) return;
         if (isDragging) {
           const dxScreen = e.clientX - dragStartX;
           const dyScreen = e.clientY - dragStartY;
@@ -2286,6 +2308,7 @@
       }
 
       bookBody.addEventListener('touchstart', (e) => {
+        if (isPickerModalOpen()) return;
         if (e.touches.length === 2) {
           isDragging = false;
           pinchStartDist = getTouchDistance(e.touches[0], e.touches[1]);
@@ -2309,6 +2332,7 @@
       }, { passive: true });
 
       bookBody.addEventListener('touchmove', (e) => {
+        if (isPickerModalOpen()) return;
         if (e.touches.length === 2 && pinchStartDist > 0) {
           e.preventDefault();
           const currentDist = getTouchDistance(e.touches[0], e.touches[1]);
@@ -2377,23 +2401,26 @@
 
       window.addEventListener('orientationchange', () => {
         setTimeout(() => {
+          syncPickerRotationState();
+          if (isPickerModalOpen()) return;
           handlePossibleOrientationChange();
           updateToolbarColumnsForHeight();
-          syncPickerRotationState();
           updateCreaseOpacityByPageCount(getActiveTotalPages() || 4);
           applyBodyTransform(false);
         }, 80);
       });
 
       window.addEventListener('resize', () => {
+        syncPickerRotationState();
+        if (isPickerModalOpen()) return;
         handlePossibleOrientationChange();
         updateToolbarColumnsForHeight();
-        syncPickerRotationState();
         updateCreaseOpacityByPageCount(getActiveTotalPages() || 4);
         applyBodyTransform(false);
       });
 
       root.addEventListener('mouseleave', () => {
+        if (isPickerModalOpen()) return;
         isPointerInside = false;
         hoverRotateX = 0;
         hoverRotateY = 0;
@@ -2402,6 +2429,7 @@
       });
 
       bookBody.addEventListener('click', (e) => {
+        if (isPickerModalOpen()) return;
         if (suppressClickOnce) {
           suppressClickOnce = false;
           return;
@@ -2427,6 +2455,7 @@
       });
 
       bookBody.addEventListener('keydown', (e) => {
+        if (isPickerModalOpen()) return;
         if (currentStep === 0 && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault();
           currentStep = 1;
@@ -2532,6 +2561,18 @@
         return String(serialZeroItem?.licenseKey || '').trim();
       }
 
+      function lockBackgroundScroll() {
+        prevHtmlOverflow = document.documentElement.style.overflow;
+        prevBodyOverflow = document.body.style.overflow;
+        document.documentElement.style.overflow = 'hidden';
+        document.body.style.overflow = 'hidden';
+      }
+
+      function unlockBackgroundScroll() {
+        document.documentElement.style.overflow = prevHtmlOverflow;
+        document.body.style.overflow = prevBodyOverflow;
+      }
+
       function stopPickerPrefetch() {
         pickerPrefetchSessionId++;
       }
@@ -2539,6 +2580,11 @@
       function closePickerModal() {
         stopPickerPrefetch();
         pickerBackdrop?.classList.remove('is-open');
+        unlockBackgroundScroll();
+        handlePossibleOrientationChange();
+        updateToolbarColumnsForHeight();
+        updateCreaseOpacityByPageCount(getActiveTotalPages() || 4);
+        applyBodyTransform(false);
       }
 
       function rememberInMemoryPdf(cacheKey, loaded) {
@@ -2595,7 +2641,7 @@
         const limit = Math.min(PREFETCH_TOP_COUNT, files.length);
         for (let i = 0; i < limit; i++) {
           if (sessionId !== pickerPrefetchSessionId) return;
-          if (!pickerBackdrop?.classList.contains('is-open')) return;
+          if (!isPickerModalOpen()) return;
 
           const file = files[i];
           if (!file.id || Array.isArray(file.pages)) continue;
@@ -2652,7 +2698,15 @@
 
       function openPickerModal(files, gasUrl) {
         if (!pickerBackdrop || !pickerListEl) return;
+        isDragging = false;
+        pinchStartDist = 0;
+        isPointerInside = false;
+        hoverRotateX = 0;
+        hoverRotateY = 0;
+        bookBody.classList.remove('is-hovering', 'is-panning', 'is-pinching');
+
         syncPickerRotationState();
+        lockBackgroundScroll();
         const sessionId = ++pickerPrefetchSessionId;
         pickerListEl.innerHTML = '';
 
@@ -2736,7 +2790,7 @@
       });
 
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && pickerBackdrop?.classList.contains('is-open')) {
+        if (e.key === 'Escape' && isPickerModalOpen()) {
           closePickerModal();
         }
       });
@@ -2776,6 +2830,7 @@
 
       window.addEventListener('pagehide', () => {
         stopPickerPrefetch();
+        unlockBackgroundScroll();
         backgroundPrefetchStopped = true;
         highResQueue.length = 0;
         clearTimeout(returnShadowTimer);
