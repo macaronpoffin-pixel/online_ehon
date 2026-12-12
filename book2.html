@@ -1453,6 +1453,12 @@
       let hoverRotateY = 0;
       let isPointerInside = false;
 
+      // ジャイロ（傾き）状態
+      let gyroEnabled = false;
+      let gyroPermissionAsked = false;
+      let gyroBaseBeta = null;
+      let gyroBaseGamma = null;
+
       let isDragging = false;
       let dragMoved = false;
       let dragStartX = 0;
@@ -1514,6 +1520,8 @@
 
       function setRollAngle(deg, smooth = true) {
         rollDeg = normalizeDeg(deg);
+        gyroBaseBeta = null;
+        gyroBaseGamma = null;
         updateRotateButtonLabel();
         applyBodyTransform(smooth);
       }
@@ -1521,6 +1529,71 @@
       function screenDirToLocalHoverAxes(sx, sy, deg) {
         if (normalizeDeg(deg) === 90) return { lx: sy, ly: -sx };
         return { lx: sx, ly: sy };
+      }
+
+      function applyGyroValues(beta, gamma) {
+        if (typeof beta !== 'number' || typeof gamma !== 'number') return;
+        if (Number.isNaN(beta) || Number.isNaN(gamma)) return;
+
+        if (gyroBaseBeta === null || gyroBaseGamma === null) {
+          gyroBaseBeta = beta;
+          gyroBaseGamma = gamma;
+        }
+
+        const deltaBeta = Math.max(-35, Math.min(35, beta - gyroBaseBeta));
+        const deltaGamma = Math.max(-35, Math.min(35, gamma - gyroBaseGamma));
+
+        const rawNormX = Math.max(-1, Math.min(1, deltaGamma / 25));
+        const rawNormY = Math.max(-1, Math.min(1, deltaBeta / 25));
+
+        const { lx: normX, ly: normY } = screenDirToLocalHoverAxes(rawNormX, rawNormY, rollDeg);
+
+        if (currentStep === 0) {
+          hoverRotateY = normX * 20;
+          hoverRotateX = -normY * 15;
+        } else {
+          hoverRotateY = normX * 8.5;
+          hoverRotateX = -normY * 8 + 1.5;
+        }
+
+        if (!isDragging && pinchStartDist === 0 && !isPickerModalOpen()) {
+          isPointerInside = true;
+          bookBody.classList.add('is-hovering');
+          applyBodyTransform(false);
+        }
+      }
+
+      function handleDeviceOrientation(event) {
+        if (!gyroEnabled) return;
+        if (isDragging || pinchStartDist > 0 || isPickerModalOpen()) return;
+        if (event.beta === null || event.gamma === null) return;
+        applyGyroValues(event.beta, event.gamma);
+      }
+
+      async function enableGyroSensor() {
+        if (gyroEnabled) return true;
+        if (typeof window.DeviceOrientationEvent === 'undefined') return false;
+
+        try {
+          if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+            if (gyroPermissionAsked) return false;
+            gyroPermissionAsked = true;
+            const state = await DeviceOrientationEvent.requestPermission();
+            if (state !== 'granted') return false;
+          }
+          window.addEventListener('deviceorientation', handleDeviceOrientation, { passive: true });
+          gyroEnabled = true;
+          return true;
+        } catch (err) {
+          console.warn('ジャイロセンサーの有効化に失敗:', err);
+          return false;
+        }
+      }
+
+      if (typeof window.DeviceOrientationEvent !== 'undefined' &&
+          typeof DeviceOrientationEvent.requestPermission !== 'function') {
+        window.addEventListener('deviceorientation', handleDeviceOrientation, { passive: true });
+        gyroEnabled = true;
       }
 
       function handlePossibleOrientationChange() {
@@ -2153,12 +2226,14 @@
 
       rotateBtn?.addEventListener('click', (e) => {
         e.stopPropagation();
+        enableGyroSensor();
         manualOverrideActive = true;
         setRollAngle(rollDeg === 90 ? 0 : 90, true);
       });
 
       howtoBtn?.addEventListener('click', (e) => {
         e.stopPropagation();
+        enableGyroSensor();
         showHowtoBook();
       });
 
@@ -2174,6 +2249,8 @@
 
       zoomResetBtn?.addEventListener('click', (e) => {
         e.stopPropagation();
+        gyroBaseBeta = null;
+        gyroBaseGamma = null;
         manualOverrideActive = false;
         setZoom(1, true);
       });
@@ -2333,6 +2410,7 @@
 
       bookBody.addEventListener('touchstart', (e) => {
         if (isPickerModalOpen()) return;
+        enableGyroSensor();
         if (e.touches.length === 2) {
           isDragging = false;
           pinchStartDist = getTouchDistance(e.touches[0], e.touches[1]);
@@ -2424,6 +2502,8 @@
       bookBody.addEventListener('touchcancel', endTouch, { passive: true });
 
       window.addEventListener('orientationchange', () => {
+        gyroBaseBeta = null;
+        gyroBaseGamma = null;
         setTimeout(() => {
           syncPickerRotationState();
           if (isPickerModalOpen()) return;
@@ -2824,6 +2904,7 @@
 
       gdriveBtn?.addEventListener('click', async (e) => {
         e.stopPropagation();
+        enableGyroSensor();
         const gasUrl = (root.dataset.gasUrl || GAS_WEB_APP_URL || '').trim();
         if (!gasUrl || gasUrl.includes('YOUR_DEPLOYMENT_ID')) {
           if (statusEl) {
@@ -2858,6 +2939,10 @@
       window.addEventListener('pagehide', () => {
         stopPickerPrefetch();
         unlockBackgroundScroll();
+        if (gyroEnabled) {
+          window.removeEventListener('deviceorientation', handleDeviceOrientation);
+          gyroEnabled = false;
+        }
         backgroundPrefetchStopped = true;
         highResQueue.length = 0;
         clearTimeout(returnShadowTimer);
