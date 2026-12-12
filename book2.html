@@ -751,25 +751,22 @@
     }
 
     /* 回転時：一覧を1列（横並び・指スワイプ＆ホイールスクロール対応）にし、画像を約1.25倍に拡大 */
-    .ibook-picker-dialog.is-rotated-90 .ibook-picker-list {
-      display: flex;
-      flex-direction: row;
-      flex-wrap: nowrap;
-      align-items: flex-start;
-      gap: 16px;
-      padding: 18px 18px 14px;
-      overflow-x: auto;
-      overflow-y: hidden;
-      scroll-snap-type: x proximity;
-      -webkit-overflow-scrolling: touch;
-      touch-action: pan-x;
-    }
+.ibook-picker-dialog.is-rotated-90 .ibook-picker-list {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 18px 18px 14px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
 
-    .ibook-picker-dialog.is-rotated-90 .ibook-picker-card {
-      flex: 0 0 196px;
-      width: 196px;
-      scroll-snap-align: start;
-    }
+.ibook-picker-dialog.is-rotated-90 .ibook-picker-card {
+  flex: 0 0 196px;
+  width: 196px;
+}
 
     .ibook-picker-card {
       width: 100%;
