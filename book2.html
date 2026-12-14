@@ -11,7 +11,7 @@
   class="ibook-embed"
   data-ibook
   data-pdf-src=""
-  data-gas-url="https://script.google.com/macros/s/AKfycbyjbD6SkZ8sPA6m_t5XsdUszzxW88hcNh15Bo-uYGIIZX1TElg7qxrtytOBCo5Lkd6J/exec"
+  data-gas-url="https://script.google.com/macros/s/AKfycbxf5UR09vV00S-M5gEUY9Ua7Bc8vtCTtjrofyJecxtH_33GfiDX1v1HjPfQgQOSStxz/exec"
   data-max-cached="24"
   data-bleed="3"
 >
@@ -22,6 +22,14 @@
       --ibook-anim-speed: 0.9s;
       --ibook-bleed-scale: 1.04;
       --ibook-crease-opacity: 1;
+      /* 表紙・裏表紙の綴じ側の影。ページ数に関係なく一定（中のページの影は --ibook-crease-opacity でページ数に応じて薄くなる） */
+      --ibook-cover-crease-opacity: 1;
+      /* 背表紙・表紙下地・裏表紙側面の色。初期は紺色。表紙画像が読めたら、JSが表紙の色に合わせて上書きする */
+      --ibook-spine-a: #1e293b;
+      --ibook-spine-b: #334155;
+      --ibook-spine-c: #0f172a;
+      --ibook-board-a: #1e293b;
+      --ibook-board-b: #0f172a;
       --ibook-rotated-right-gutter: 76px;
 
       position: relative;
@@ -207,7 +215,7 @@
       inset: 0;
       opacity: 1;
       visibility: visible;
-      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      background: linear-gradient(135deg, var(--ibook-board-a) 0%, var(--ibook-board-b) 100%);
       border-radius: 2px 8px 8px 2px;
       transform: translateZ(calc(var(--ibook-thickness) * -1));
       transform-style: preserve-3d;
@@ -247,11 +255,19 @@
       left: 0;
       width: var(--ibook-thickness);
       height: 100%;
-      background: linear-gradient(90deg, #0f172a, #334155, #1e293b);
+      background: linear-gradient(90deg, var(--ibook-spine-c), var(--ibook-spine-b), var(--ibook-spine-a));
       transform-origin: left center;
       transform: rotateY(90deg);
       border-radius: 2px 0 0 2px;
       pointer-events: none;
+    }
+
+    .ibook-embed.ibook-has-side-art .ibook-body.is-even-single-end .ibook-back-cover::after {
+      background:
+        linear-gradient(90deg, rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.05) 45%, rgba(0, 0, 0, 0.34)),
+        var(--ibook-side-img) left center / auto 100% no-repeat,
+        linear-gradient(90deg, var(--ibook-spine-c), var(--ibook-spine-b), var(--ibook-spine-a));
+      filter: blur(2px);
     }
 
     .ibook-embed .ibook-body.is-even-single-end .ibook-leaf.is-hidden-at-end {
@@ -266,10 +282,40 @@
       left: 0;
       width: var(--ibook-thickness);
       height: 100%;
-      background: linear-gradient(90deg, #1e293b, #334155, #0f172a);
+      background: linear-gradient(90deg, var(--ibook-spine-a), var(--ibook-spine-b), var(--ibook-spine-c));
       transform-origin: left center;
       transform: rotateY(90deg);
       border-radius: 2px 0 0 2px;
+      overflow: hidden;
+    }
+
+    /* 紺色の背表紙の上に、読み込んだ表紙の左端を左揃えで敷き、ぼかして馴染ませる */
+    .ibook-embed .ibook-spine::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-image: var(--ibook-spine-img, none);
+      background-repeat: no-repeat;
+      background-size: auto 100%;
+      background-position: left center;
+      filter: blur(3px);
+      transform: scale(1.2);
+      transform-origin: left center;
+      opacity: 0;
+      transition: opacity 0.35s ease;
+    }
+
+    .ibook-embed .ibook-spine.has-art::before {
+      opacity: 1;
+    }
+
+    /* 立体感（綴じ側を少し暗く） */
+    .ibook-embed .ibook-spine::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.05) 45%, rgba(0, 0, 0, 0.34));
+      pointer-events: none;
     }
 
     .ibook-embed .ibook-fore-edge {
@@ -296,7 +342,7 @@
       inset: 0;
       opacity: 0;
       visibility: hidden;
-      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      background: linear-gradient(135deg, var(--ibook-board-a) 0%, var(--ibook-board-b) 100%);
       border-radius: 2px 8px 8px 2px;
       transform: translateZ(calc(var(--ibook-thickness) * -1));
       transform-style: preserve-3d;
@@ -397,7 +443,7 @@
 
     .ibook-embed .ibook-cover .ibook-face--front,
     .ibook-embed .ibook-leaf--last-even .ibook-face--back {
-      background-color: #0f172a;
+      background-color: var(--ibook-board-b);
     }
 
     .ibook-embed .ibook-face--empty {
@@ -434,7 +480,7 @@
         rgba(255, 255, 255, 0.06) 50%,
         rgba(0, 0, 0, 0.16) 100%
       );
-      opacity: var(--ibook-crease-opacity);
+      opacity: var(--ibook-cover-crease-opacity);
     }
 
     .ibook-embed .ibook-face--back {
@@ -460,7 +506,8 @@
       pointer-events: none;
     }
 
-    .ibook-embed .ibook-leaf--last-even .ibook-face--back::before {
+    .ibook-embed .ibook-leaf--last-even .ibook-face--back::before,
+    .ibook-embed .ibook-leaf.is-final-leaf .ibook-face--back::before {
       inset: 0;
       width: 100%;
       background: linear-gradient(
@@ -472,7 +519,7 @@
         rgba(255, 255, 255, 0.05) 50%,
         rgba(0, 0, 0, 0.16) 100%
       );
-      opacity: var(--ibook-crease-opacity);
+      opacity: var(--ibook-cover-crease-opacity);
     }
 
     .ibook-embed img {
@@ -623,8 +670,9 @@
       }
 
       .ibook-embed .ibook-cover .ibook-face--front::before,
-      .ibook-embed .ibook-leaf--last-even .ibook-face--back::before {
-        opacity: calc(var(--ibook-crease-opacity) * 0.55);
+      .ibook-embed .ibook-leaf--last-even .ibook-face--back::before,
+      .ibook-embed .ibook-leaf.is-final-leaf .ibook-face--back::before {
+        opacity: calc(var(--ibook-cover-crease-opacity) * 0.55);
       }
 
       .ibook-embed .ibook-body::after {
@@ -667,8 +715,9 @@
       padding: 16px;
       z-index: 99999;
       box-sizing: border-box;
-      overscroll-behavior: contain;
+      /* 背景のページ・本がスクロール／ブラウザ側のスワイプ操作に反応しないようにする */
       touch-action: none;
+      overscroll-behavior: contain;
     }
 
     .ibook-picker-backdrop.is-open {
@@ -692,13 +741,12 @@
       transition: transform 0.2s ease;
     }
 
-    /* 回転時：モーダル本体も90度回転し、スワイプ範囲外タップで閉じられるよう外枠は pointer-events: none */
+    /* 回転時：モーダル本体も90度回転 */
     .ibook-picker-dialog.is-rotated-90 {
       width: min(86vh, 640px);
       max-width: min(86vh, 640px);
-      max-height: min(95vw, 560px);
+      max-height: min(92vw, 520px);
       transform: rotate(90deg);
-      pointer-events: none;
     }
 
     .ibook-picker-header {
@@ -708,7 +756,6 @@
       padding: 0;
       border: none;
       background: transparent;
-      pointer-events: none;
     }
 
     .ibook-picker-close {
@@ -724,8 +771,6 @@
       padding: 4px 8px;
       text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
       z-index: 100000;
-      touch-action: manipulation;
-      pointer-events: auto;
     }
 
     /* 回転時：×ボタンを上へ逃がして絵本画像と重ならないようにする */
@@ -748,9 +793,10 @@
       gap: 14px;
       scrollbar-width: none;
       -ms-overflow-style: none;
+      /* 縦向き（通常）：縦スクロールだけをブラウザに任せ、端まで行っても背景へ連鎖させない */
+      touch-action: pan-y;
       overscroll-behavior: contain;
-      touch-action: pan-y pinch-zoom;
-      pointer-events: auto;
+      -webkit-overflow-scrolling: touch;
     }
 
     .ibook-picker-list::-webkit-scrollbar {
@@ -759,31 +805,25 @@
       height: 0;
     }
 
-    /* 回転時：スワイプ範囲を広げ、一覧を1列（横並び・指スワイプ＆ホイールスクロール対応）にする */
+    /* 回転時：一覧を1列（横並び・指スワイプ＆ホイールスクロール対応）にし、画像を約1.25倍に拡大 */
     .ibook-picker-dialog.is-rotated-90 .ibook-picker-list {
       display: flex;
       flex-direction: row;
       flex-wrap: nowrap;
       align-items: flex-start;
       gap: 16px;
-      padding: 28px 24px 24px;
+      padding: 18px 18px 14px;
       overflow-x: auto;
       overflow-y: hidden;
       -webkit-overflow-scrolling: touch;
-      overscroll-behavior: contain;
-      touch-action: pan-x;
-      pointer-events: auto;
+      /* 回転時：指の縦移動を横スクロールに変換する処理をJSで行うため、ブラウザ標準のスクロールは切る */
+      touch-action: none;
     }
 
     .ibook-picker-dialog.is-rotated-90 .ibook-picker-card {
       flex: 0 0 196px;
       width: 196px;
-      transition: none;
-      pointer-events: auto;
-    }
-
-    .ibook-picker-dialog.is-rotated-90 .ibook-picker-thumb-wrap {
-      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.25);
+      touch-action: none;
     }
 
     .ibook-picker-card {
@@ -804,7 +844,6 @@
       transition: transform 0.14s ease, opacity 0.14s ease;
       box-sizing: border-box;
       touch-action: manipulation;
-      pointer-events: auto;
     }
 
     .ibook-picker-card:hover,
@@ -816,7 +855,7 @@
       outline: none;
     }
 
-    /* ロック中：絵の彩度を50%に下げ、絵の上に黒40%を重ねる（透明度・ぴょこぴょこは維持） */
+/* ロック中：絵の彩度を50%に下げ、絵の上に透明度50%の黒を重ねる（透明度・マウスオーバーのぴょこぴょこは維持） */
     .ibook-picker-card.is-locked {
       opacity: 1;
       cursor: not-allowed;
@@ -935,7 +974,7 @@
   </div>
 
   <script type="module">
-    const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbyjbD6SkZ8sPA6m_t5XsdUszzxW88hcNh15Bo-uYGIIZX1TElg7qxrtytOBCo5Lkd6J/exec';
+    const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxf5UR09vV00S-M5gEUY9Ua7Bc8vtCTtjrofyJecxtH_33GfiDX1v1HjPfQgQOSStxz/exec';
 
     const DRAFT_RENDER_CONFIG = { targetWidth: 560, quality: 0.72, maxScale: 1.5 };
     const FINAL_RENDER_CONFIG = { targetWidth: 1280, quality: 0.9, maxScale: 2.2 };
@@ -1112,6 +1151,7 @@
       };
     }
 
+    // 一覧の1件を整える。ライセンスキーはサーバーから届かない（届いても使わない）
     function normalizeDriveListItems(rawList) {
       if (!Array.isArray(rawList)) return [];
       return rawList
@@ -1120,39 +1160,57 @@
           const serial = item.serial !== undefined && item.serial !== null && item.serial !== ''
             ? Number(item.serial)
             : idx;
-          const id = String(item.id || item.fileId || item.licenseKey || idx).trim();
           const name = String(item.name || item.folderName || item.title || `絵本 ${idx + 1}`).trim();
-          const licenseKey = String(item.licenseKey || item.key || '').trim();
-          const pages = Array.isArray(item.pages) ? item.pages : null;
-          const firstPageId = pages && pages.length > 0
-            ? (typeof pages[0] === 'string' ? pages[0] : (pages[0]?.fileId || pages[0]?.id || ''))
-            : '';
-          const thumb = String(
-            item.thumb ||
-            item.thumbnailUrl ||
-            item.coverUrl ||
-            (firstPageId ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(firstPageId)}&sz=w400` : '')
-          ).trim();
-          return { id, serial, name, licenseKey, thumb, pages };
+          const thumb = String(item.thumb || item.thumbnailUrl || item.coverUrl || '').trim();
+          const pages = Array.isArray(item.pages) && item.pages.length > 0 ? item.pages : null;
+          return {
+            id: String(serial),
+            serial,
+            name,
+            thumb,
+            unlocked: item.unlocked === true,
+            matched: item.matched === true,
+            pages
+          };
         })
         .filter(Boolean);
     }
 
-    async function fetchDriveListFromGas(gasUrl) {
-      const data = await callGasJsonp(gasUrl, { mode: 'list' });
+    // 一覧取得。key があればサーバーが照合し、各本の unlocked と、購入した1冊の pages を返す
+    async function fetchDriveListFromGas(gasUrl, key = '') {
+      const data = await callGasJsonp(gasUrl, key ? { mode: 'list', key } : { mode: 'list' });
       if (!data || !data.ok) {
-        throw new Error(data?.error || data?.message || '一覧の取得に失敗しました');
+        throw new Error(data?.message || data?.error || '一覧の取得に失敗しました');
       }
-      if (Array.isArray(data.files)) {
-        return normalizeDriveListItems(data.files);
+      const rawList = Array.isArray(data.files) ? data.files
+        : Array.isArray(data.books) ? data.books
+        : Array.isArray(data.items) ? data.items
+        : [];
+      // 旧版のGAS（unlocked を返さない）が動いている場合を検出する
+      const legacyGas = rawList.length > 0 && !rawList.some((item) => item && typeof item === 'object' && 'unlocked' in item);
+      if (legacyGas) {
+        console.warn('GASが旧版です。新しい Code.gs をデプロイし、このHTMLのGAS URLを新しいURLに差し替えてください。');
       }
-      if (Array.isArray(data.books)) {
-        return normalizeDriveListItems(data.books);
+      return {
+        files: normalizeDriveListItems(rawList),
+        keyValid: data.keyValid !== false,
+        isMaster: data.isMaster === true,
+        legacyGas
+      };
+    }
+
+    // serial（＋URLのキー）を送り、サーバーが許可した場合だけページ情報を受け取る
+    async function fetchBookBySerial(gasUrl, serial, key = '') {
+      const data = await callGasJsonp(gasUrl, { mode: 'book', serial, key });
+      if (!data || !data.ok) {
+        throw new Error(data?.message || data?.error || '絵本の取得に失敗しました');
       }
-      if (Array.isArray(data.items)) {
-        return normalizeDriveListItems(data.items);
-      }
-      return [];
+      const title = String(data.folderName || `絵本 #${data.serial ?? serial}`);
+      return {
+        title,
+        serial: data.serial,
+        pages: mapPagesToViewerItems(data.pages, title)
+      };
     }
 
     function base64ToUint8ArraySafe(base64) {
@@ -1436,8 +1494,6 @@
       let backgroundPrefetchStopped = false;
       let loadGeneration = 0;
       let pickerPrefetchSessionId = 0;
-      let prevHtmlOverflow = '';
-      let prevBodyOverflow = '';
 
       let renderQueueChain = Promise.resolve();
       const highResQueue = [];
@@ -1465,10 +1521,6 @@
       let pinchMidX = 0;
       let pinchMidY = 0;
       let suppressClickOnce = false;
-
-      function isPickerModalOpen() {
-        return Boolean(pickerBackdrop?.classList.contains('is-open'));
-      }
 
       function normalizeDeg(deg) {
         const mod = ((Math.round(deg) % 360) + 360) % 360;
@@ -1643,16 +1695,23 @@
         const translatePart = `translate3d(${xExpr}, ${yExpr}, 0px)`;
         const rollPart = deg !== 0 ? ` rotateZ(${deg}deg)` : '';
 
+        // 傾きの回転軸：最後のページ（左に1ページだけ見える状態）では、本体の中心ではなく
+        // 見えているページの中心（本体の中心から本体幅1つ分だけ左）に置く。
+        // 形（関数の並び）を常に同じにして、状態が変わっても滑らかに補間されるようにする。
+        const pivotPct = getBaseOpenShiftPercent() === 100 ? 100 : 0;
+
         if (currentStep === 0) {
           const rx = (isPointerInside && !isDragging) ? hoverRotateX : 0;
           const ry = (isPointerInside && !isDragging) ? hoverRotateY : 0;
           const hoverBoost = (isPointerInside && !isDragging) ? 1.03 : 1;
-          bookBody.style.transform = `${translatePart}${rollPart} rotateX(${rx}deg) rotateY(${ry}deg) scale(${(zoomScale * hoverBoost).toFixed(4)})`;
+          const s = (zoomScale * hoverBoost).toFixed(4);
+          bookBody.style.transform = `${translatePart}${rollPart} translate3d(calc(${-pivotPct}% * ${s}), 0px, 0px) rotateX(${rx}deg) rotateY(${ry}deg) translate3d(calc(${pivotPct}% * ${s}), 0px, 0px) scale(${s})`;
         } else {
           const baseRx = (isPointerInside && !isDragging) ? hoverRotateX : 1.5;
           const baseRy = (isPointerInside && !isDragging) ? hoverRotateY : 0;
           const hoverBoost = (isPointerInside && !isDragging) ? 1.015 : 1;
-          bookBody.style.transform = `${translatePart}${rollPart} rotateX(${baseRx}deg) rotateY(${baseRy}deg) scale(${(zoomScale * hoverBoost).toFixed(4)})`;
+          const s = (zoomScale * hoverBoost).toFixed(4);
+          bookBody.style.transform = `${translatePart}${rollPart} translate3d(calc(${-pivotPct}% * ${s}), 0px, 0px) rotateX(${baseRx}deg) rotateY(${baseRy}deg) translate3d(calc(${pivotPct}% * ${s}), 0px, 0px) scale(${s})`;
         }
       }
 
@@ -1716,9 +1775,45 @@
         boardEl.innerHTML = '';
       }
 
+      // ---- 背表紙に、表紙画像の左端をぼかして敷く（色を読まないのでDriveのCORS制限を受けない） ----
+      const spineEl = root.querySelector('.ibook-spine');
+      let spineArtUrl = '';
+      let sideArtUrl = '';
+
+      function toCssUrl(u) {
+        return `url("${String(u).replace(/["\\\n]/g, encodeURIComponent)}")`;
+      }
+
+      function resetEdgeArt() {
+        spineArtUrl = '';
+        sideArtUrl = '';
+        root.style.removeProperty('--ibook-spine-img');
+        root.style.removeProperty('--ibook-side-img');
+        spineEl?.classList.remove('has-art');
+        root.classList.remove('ibook-has-side-art');
+      }
+
+      function syncEdgeArtFromCache(total) {
+        const cover = imageCache.get(1);
+        if (cover?.url && cover.url !== spineArtUrl) {
+          spineArtUrl = cover.url;
+          root.style.setProperty('--ibook-spine-img', toCssUrl(cover.url));
+          spineEl?.classList.add('has-art');
+        }
+        // 最後まで開いたとき左に見える側面は、最後のページの左端
+        const last = total >= 2 ? imageCache.get(total) : null;
+        if (last?.url && last.url !== sideArtUrl) {
+          sideArtUrl = last.url;
+          root.style.setProperty('--ibook-side-img', toCssUrl(last.url));
+          root.classList.add('ibook-has-side-art');
+        }
+      }
+
       function syncBoardImagesFromCache() {
         const total = getActiveTotalPages();
         if (!total) return;
+
+        syncEdgeArtFromCache(total);
 
         const preLastPage = getPreLastPageNum();
         if (preLastPage && imageCache.has(preLastPage)) {
@@ -1943,6 +2038,7 @@
         bookBody.classList.remove('is-returning-from-end');
         clearBoardArtwork(frontBoardEl);
         clearBoardArtwork(backCoverEl);
+        resetEdgeArt();
         return gen === loadGeneration;
       }
 
@@ -2120,6 +2216,11 @@
         turnables.forEach((leaf, index) => {
           const hideAtEnd = singleEnd && index === 0;
           leaf.classList.toggle('is-hidden-at-end', hideAtEnd);
+          // 偶数ページの本の最後の葉：裏面が最後のページになるので、表紙と同じ「閉じた本」の影を付ける
+          leaf.classList.toggle(
+            'is-final-leaf',
+            index === maxStep - 1 && getActiveTotalPages() % 2 === 0
+          );
 
           const isFlipped = index < currentStep;
           const wasFlipped = index < prevStep;
@@ -2179,42 +2280,163 @@
       });
 
       root.addEventListener('wheel', (e) => {
-        if (isPickerModalOpen()) return;
         if (Math.abs(e.deltaY) < 1) return;
         e.preventDefault();
         const delta = e.deltaY < 0 ? ZOOM_STEP * 0.65 : -ZOOM_STEP * 0.65;
         setZoomAtPoint(zoomScale + delta, e.clientX, e.clientY, false);
       }, { passive: false });
 
-      pickerBackdrop?.addEventListener('touchstart', (e) => {
-        e.stopPropagation();
+      // ---- 一覧モーダルのスクロール制御（背景の連鎖スクロール防止＋回転時の指スワイプ） ----
+      let pageScrollLock = null;
+      function lockPageScroll() {
+        if (pageScrollLock) return;
+        const de = document.documentElement;
+        const bd = document.body;
+        pageScrollLock = {
+          deOverflow: de.style.overflow,
+          bdOverflow: bd.style.overflow,
+          deOverscroll: de.style.overscrollBehavior
+        };
+        if (isTouchDevice()) {
+          // タッチ端末のみ固定（PCではスクロールバーが消えて表示が横にずれるため）
+          de.style.overflow = 'hidden';
+          bd.style.overflow = 'hidden';
+        }
+        de.style.overscrollBehavior = 'none';
+      }
+      function unlockPageScroll() {
+        if (!pageScrollLock) return;
+        const de = document.documentElement;
+        const bd = document.body;
+        de.style.overflow = pageScrollLock.deOverflow;
+        bd.style.overflow = pageScrollLock.bdOverflow;
+        de.style.overscrollBehavior = pageScrollLock.deOverscroll;
+        pageScrollLock = null;
+      }
+
+      let pickerTouch = null;
+      let pickerInertiaRaf = 0;
+      let pickerSuppressClick = false;
+
+      function stopPickerInertia() {
+        if (pickerInertiaRaf) {
+          cancelAnimationFrame(pickerInertiaRaf);
+          pickerInertiaRaf = 0;
+        }
+      }
+
+      function startPickerInertia(velocity) {
+        // velocity: 指の画面縦方向の速度（px/ms）。回転時は 画面の縦 = 一覧の横
+        let v = velocity;
+        let last = performance.now();
+        const step = (now) => {
+          const dt = Math.min(48, now - last);
+          last = now;
+          const before = pickerListEl.scrollLeft;
+          pickerListEl.scrollLeft = before - v * dt;
+          v *= Math.pow(0.94, dt / 16);
+          const hitEdge = pickerListEl.scrollLeft === before;
+          if (Math.abs(v) < 0.03 || hitEdge) {
+            pickerInertiaRaf = 0;
+            return;
+          }
+          pickerInertiaRaf = requestAnimationFrame(step);
+        };
+        pickerInertiaRaf = requestAnimationFrame(step);
+      }
+
+      pickerListEl?.addEventListener('touchstart', (e) => {
+        stopPickerInertia();
+        if (e.touches.length !== 1) { pickerTouch = null; return; }
+        const t = e.touches[0];
+        pickerTouch = {
+          startX: t.clientX,
+          startY: t.clientY,
+          lastY: t.clientY,
+          startScrollLeft: pickerListEl.scrollLeft,
+          lastTime: performance.now(),
+          velocity: 0,
+          moved: false
+        };
       }, { passive: true });
 
-      pickerBackdrop?.addEventListener('touchmove', (e) => {
-        e.stopPropagation();
-        if (!e.target?.closest?.('.ibook-picker-list')) {
-          e.preventDefault();
+      pickerListEl?.addEventListener('touchmove', (e) => {
+        if (!pickerTouch || e.touches.length !== 1) return;
+        const t = e.touches[0];
+        const rotated = normalizeDeg(rollDeg) === 90;
+
+        if (Math.hypot(t.clientX - pickerTouch.startX, t.clientY - pickerTouch.startY) > 6) {
+          pickerTouch.moved = true;
+        }
+
+        if (rotated) {
+          // 画面の縦移動 → 一覧の横スクロールに変換（ゆっくり動かしても弾いても同じ経路で動く）
+          if (e.cancelable) e.preventDefault();
+          const now = performance.now();
+          const dtMs = Math.max(1, now - pickerTouch.lastTime);
+          const instV = (t.clientY - pickerTouch.lastY) / dtMs;
+          pickerTouch.velocity = pickerTouch.velocity * 0.6 + instV * 0.4;
+          pickerTouch.lastY = t.clientY;
+          pickerTouch.lastTime = now;
+          pickerListEl.scrollLeft = pickerTouch.startScrollLeft - (t.clientY - pickerTouch.startY);
+          return;
+        }
+
+        // 縦向き：標準スクロールを使い、端に達した引っ張りだけ止めて背景へ伝えない
+        const dy = t.clientY - pickerTouch.lastY;
+        pickerTouch.lastY = t.clientY;
+        const maxScroll = pickerListEl.scrollHeight - pickerListEl.clientHeight;
+        const atTop = pickerListEl.scrollTop <= 0;
+        const atBottom = pickerListEl.scrollTop >= maxScroll - 1;
+        if (maxScroll <= 1 || (atTop && dy > 0) || (atBottom && dy < 0)) {
+          if (e.cancelable) e.preventDefault();
         }
       }, { passive: false });
 
-      pickerBackdrop?.addEventListener('wheel', (e) => {
-        e.stopPropagation();
-        if (!e.target?.closest?.('.ibook-picker-list')) {
-          e.preventDefault();
+      function finishPickerTouch() {
+        if (!pickerTouch) return;
+        const rotated = normalizeDeg(rollDeg) === 90;
+        const state = pickerTouch;
+        pickerTouch = null;
+        if (state.moved) {
+          pickerSuppressClick = true;
+          setTimeout(() => { pickerSuppressClick = false; }, 120);
         }
+        // 指を止めてから離した場合は慣性なし
+        const idle = performance.now() - state.lastTime > 80;
+        if (rotated && state.moved && !idle && Math.abs(state.velocity) > 0.05) {
+          startPickerInertia(state.velocity);
+        }
+      }
+      pickerListEl?.addEventListener('touchend', finishPickerTouch, { passive: true });
+      pickerListEl?.addEventListener('touchcancel', finishPickerTouch, { passive: true });
+
+      // ドラッグ直後のカードのクリック（誤選択）を抑止
+      pickerListEl?.addEventListener('click', (e) => {
+        if (pickerSuppressClick) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }, true);
+
+      // 一覧の外（暗い背景部分）でのタッチ・ホイールを背景ページに伝えない
+      pickerBackdrop?.addEventListener('touchmove', (e) => {
+        if (!pickerListEl?.contains(e.target) && e.cancelable) e.preventDefault();
+      }, { passive: false });
+      pickerBackdrop?.addEventListener('wheel', (e) => {
+        if (!pickerListEl?.contains(e.target)) e.preventDefault();
       }, { passive: false });
 
       pickerListEl?.addEventListener('wheel', (e) => {
-        e.stopPropagation();
         if (normalizeDeg(rollDeg) !== 90) return;
         const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
         if (Math.abs(delta) < 0.5) return;
         e.preventDefault();
+        e.stopPropagation();
         pickerListEl.scrollLeft += delta;
       }, { passive: false });
 
       bookBody.addEventListener('mousedown', (e) => {
-        if (isPickerModalOpen()) return;
         if (e.button !== 0) return;
         isDragging = true;
         dragMoved = false;
@@ -2227,7 +2449,6 @@
       });
 
       window.addEventListener('mousemove', (e) => {
-        if (isPickerModalOpen()) return;
         if (isDragging) {
           const dxScreen = e.clientX - dragStartX;
           const dyScreen = e.clientY - dragStartY;
@@ -2278,11 +2499,12 @@
         let bookCenterX = bodyRect.left + bodyRect.width / 2;
         let bookCenterY = bodyRect.top + bodyRect.height / 2;
 
+        // 最後のページ：見えているページの中心（本体の中心から本体幅1つ分だけ左）を基準にする
         if (isFinalSingle) {
           if (is90) {
-            bookCenterY = bodyRect.top + bodyRect.height * 0.25;
+            bookCenterY = bodyRect.top + bodyRect.height / 2 - bodyRect.height;
           } else {
-            bookCenterX = bodyRect.left + bodyRect.width * 0.25;
+            bookCenterX = bodyRect.left + bodyRect.width / 2 - bodyRect.width;
           }
         }
 
@@ -2332,7 +2554,6 @@
       }
 
       bookBody.addEventListener('touchstart', (e) => {
-        if (isPickerModalOpen()) return;
         if (e.touches.length === 2) {
           isDragging = false;
           pinchStartDist = getTouchDistance(e.touches[0], e.touches[1]);
@@ -2356,7 +2577,6 @@
       }, { passive: true });
 
       bookBody.addEventListener('touchmove', (e) => {
-        if (isPickerModalOpen()) return;
         if (e.touches.length === 2 && pinchStartDist > 0) {
           e.preventDefault();
           const currentDist = getTouchDistance(e.touches[0], e.touches[1]);
@@ -2425,26 +2645,23 @@
 
       window.addEventListener('orientationchange', () => {
         setTimeout(() => {
-          syncPickerRotationState();
-          if (isPickerModalOpen()) return;
           handlePossibleOrientationChange();
           updateToolbarColumnsForHeight();
+          syncPickerRotationState();
           updateCreaseOpacityByPageCount(getActiveTotalPages() || 4);
           applyBodyTransform(false);
         }, 80);
       });
 
       window.addEventListener('resize', () => {
-        syncPickerRotationState();
-        if (isPickerModalOpen()) return;
         handlePossibleOrientationChange();
         updateToolbarColumnsForHeight();
+        syncPickerRotationState();
         updateCreaseOpacityByPageCount(getActiveTotalPages() || 4);
         applyBodyTransform(false);
       });
 
       root.addEventListener('mouseleave', () => {
-        if (isPickerModalOpen()) return;
         isPointerInside = false;
         hoverRotateX = 0;
         hoverRotateY = 0;
@@ -2453,7 +2670,6 @@
       });
 
       bookBody.addEventListener('click', (e) => {
-        if (isPickerModalOpen()) return;
         if (suppressClickOnce) {
           suppressClickOnce = false;
           return;
@@ -2479,7 +2695,6 @@
       });
 
       bookBody.addEventListener('keydown', (e) => {
-        if (isPickerModalOpen()) return;
         if (currentStep === 0 && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault();
           currentStep = 1;
@@ -2511,15 +2726,26 @@
         });
       }
 
-      let cachedFileList = null;
-      let cachedFileListAt = 0;
+      let cachedList = null; // { files, keyValid, isMaster }
+      let cachedListAt = 0;
+      let cachedListKey = '';
       let inflightListPromise = null;
+      let inflightListKey = '';
       const LIST_CACHE_TTL_MS = 5 * 60 * 1000;
+      const bookPagesCache = new Map(); // `${gasUrl}::${serial}` -> Promise<{ title, pages }>
 
       function getLocalStorageListKey(gasUrl) {
-        return `ibook_list_cache_v1_${encodeURIComponent(gasUrl)}`;
+        return `ibook_list_cache_v2_${encodeURIComponent(gasUrl)}`;
       }
 
+      // 旧版(v1)のキャッシュには全作品のライセンスキーが残っているため削除する
+      try {
+        Object.keys(localStorage)
+          .filter((k) => k.startsWith('ibook_list_cache_v1_'))
+          .forEach((k) => localStorage.removeItem(k));
+      } catch (_) {}
+
+      // localStorage には「鍵なしの一覧（タイトル・表紙のみ）」だけを保存する
       function readListFromStorage(gasUrl) {
         try {
           const raw = localStorage.getItem(getLocalStorageListKey(gasUrl));
@@ -2538,39 +2764,52 @@
 
       function writeListToStorage(gasUrl, files) {
         try {
+          const safeFiles = files.map((f) => ({
+            serial: f.serial,
+            name: f.name,
+            thumb: f.thumb,
+            unlocked: f.unlocked === true && Number(f.serial) === 0
+          }));
           localStorage.setItem(getLocalStorageListKey(gasUrl), JSON.stringify({
             savedAt: Date.now(),
-            files
+            files: safeFiles
           }));
         } catch (_) {}
       }
 
       async function getCachedDriveList(gasUrl, { forceRefresh = false } = {}) {
+        const urlKey = getLicenseKeyFromUrl().trim();
         const now = Date.now();
-        if (!forceRefresh && cachedFileList && now - cachedFileListAt < LIST_CACHE_TTL_MS) {
-          return cachedFileList;
+
+        if (!forceRefresh && cachedList && cachedListKey === urlKey && now - cachedListAt < LIST_CACHE_TTL_MS) {
+          return cachedList;
         }
 
-        if (!forceRefresh) {
+        if (!forceRefresh && !urlKey) {
           const lsFiles = readListFromStorage(gasUrl);
           if (lsFiles && lsFiles.length > 0) {
-            cachedFileList = lsFiles;
-            cachedFileListAt = now;
-            return lsFiles;
+            cachedList = { files: normalizeDriveListItems(lsFiles), keyValid: true, isMaster: false };
+            cachedListAt = now;
+            cachedListKey = '';
+            return cachedList;
           }
         }
 
-        if (inflightListPromise) {
+        if (inflightListPromise && inflightListKey === urlKey) {
           return inflightListPromise;
         }
 
+        inflightListKey = urlKey;
         inflightListPromise = (async () => {
           try {
-            const files = await fetchDriveListFromGas(gasUrl);
-            cachedFileList = files;
-            cachedFileListAt = Date.now();
-            writeListToStorage(gasUrl, files);
-            return files;
+            const result = await fetchDriveListFromGas(gasUrl, urlKey);
+            cachedList = result;
+            cachedListAt = Date.now();
+            cachedListKey = urlKey;
+            if (!urlKey) {
+              writeListToStorage(gasUrl, result.files);
+            }
+            return result;
           } finally {
             inflightListPromise = null;
           }
@@ -2578,104 +2817,50 @@
 
         return inflightListPromise;
       }
-
-      function getMasterKeyFromFiles(files) {
-        if (!Array.isArray(files) || files.length === 0) return '';
-        const serialZeroItem = files.find((f) => Number(f.serial) === 0) || files[0] || null;
-        return String(serialZeroItem?.licenseKey || '').trim();
-      }
-
-      function lockBackgroundScroll() {
-        prevHtmlOverflow = document.documentElement.style.overflow;
-        prevBodyOverflow = document.body.style.overflow;
-        document.documentElement.style.overflow = 'hidden';
-        document.body.style.overflow = 'hidden';
-        root.style.pointerEvents = 'none';
-      }
-
-      function unlockBackgroundScroll() {
-        document.documentElement.style.overflow = prevHtmlOverflow;
-        document.body.style.overflow = prevBodyOverflow;
-        root.style.pointerEvents = '';
-      }
-
       function stopPickerPrefetch() {
         pickerPrefetchSessionId++;
       }
 
       function closePickerModal() {
         stopPickerPrefetch();
+        stopPickerInertia();
+        pickerTouch = null;
         pickerBackdrop?.classList.remove('is-open');
-        unlockBackgroundScroll();
-        handlePossibleOrientationChange();
-        updateToolbarColumnsForHeight();
-        updateCreaseOpacityByPageCount(getActiveTotalPages() || 4);
-        applyBodyTransform(false);
+        unlockPageScroll();
       }
 
-      function rememberInMemoryPdf(cacheKey, loaded) {
-        if (!loaded?.bytes || loaded.bytes.byteLength < 4) return;
-        const copyBytes = new Uint8Array(loaded.bytes.byteLength);
-        copyBytes.set(loaded.bytes);
-        fetchedPdfCache.set(cacheKey, {
-          bytes: copyBytes,
-          name: loaded.name || 'drive.pdf'
-        });
-        while (fetchedPdfCache.size > MAX_FETCHED_PDF_CACHE) {
-          const oldestKey = fetchedPdfCache.keys().next().value;
-          fetchedPdfCache.delete(oldestKey);
+      // 解錠済みの本のページ情報を取得する。結果はメモリにだけ保持する（localStorageには保存しない）
+      function getBookPages(gasUrl, file) {
+        const cacheKey = `${gasUrl}::${file.serial}`;
+
+        if (!bookPagesCache.has(cacheKey) && Array.isArray(file.pages) && file.pages.length > 0) {
+          bookPagesCache.set(cacheKey, Promise.resolve({
+            title: file.name,
+            pages: mapPagesToViewerItems(file.pages, file.name)
+          }));
         }
+
+        if (!bookPagesCache.has(cacheKey)) {
+          const urlKey = getLicenseKeyFromUrl().trim();
+          const task = fetchBookBySerial(gasUrl, file.serial, urlKey).catch((err) => {
+            bookPagesCache.delete(cacheKey);
+            throw err;
+          });
+          bookPagesCache.set(cacheKey, task);
+        }
+
+        return bookPagesCache.get(cacheKey);
       }
 
-      async function getOrFetchPdfFile(gasUrl, file) {
-        const cacheKey = `${gasUrl}::${file.id}`;
-
-        if (fetchedPdfCache.has(cacheKey)) {
-          const cached = fetchedPdfCache.get(cacheKey);
-          fetchedPdfCache.delete(cacheKey);
-          fetchedPdfCache.set(cacheKey, cached);
-          const freshBytes = new Uint8Array(cached.bytes.byteLength);
-          freshBytes.set(cached.bytes);
-          return { bytes: freshBytes, name: cached.name };
-        }
-
-        if (inflightPdfFetch.has(cacheKey)) {
-          const inflightResult = await inflightPdfFetch.get(cacheKey);
-          const freshBytes = new Uint8Array(inflightResult.bytes.byteLength);
-          freshBytes.set(inflightResult.bytes);
-          return { bytes: freshBytes, name: inflightResult.name };
-        }
-
-        const task = (async () => {
-          try {
-            const loaded = await fetchPdfFileFromGas(gasUrl, file.id);
-            rememberInMemoryPdf(cacheKey, loaded);
-            return loaded;
-          } finally {
-            inflightPdfFetch.delete(cacheKey);
-          }
-        })();
-
-        inflightPdfFetch.set(cacheKey, task);
-        const result = await task;
-        const freshBytes = new Uint8Array(result.bytes.byteLength);
-        freshBytes.set(result.bytes);
-        return { bytes: freshBytes, name: result.name };
-      }
-
-      async function prefetchTopPdfFiles(files, gasUrl, sessionId) {
-        const limit = Math.min(PREFETCH_TOP_COUNT, files.length);
-        for (let i = 0; i < limit; i++) {
+      // 一覧を開いたら、解錠済みの先頭数冊を裏で先読みして、選択後の待ち時間を減らす
+      async function prefetchUnlockedBooks(files, gasUrl, sessionId) {
+        const targets = files.filter((f) => f.unlocked).slice(0, PREFETCH_TOP_COUNT);
+        for (const file of targets) {
           if (sessionId !== pickerPrefetchSessionId) return;
-          if (!isPickerModalOpen()) return;
-
-          const file = files[i];
-          if (!file.id || Array.isArray(file.pages)) continue;
-          const cacheKey = `${gasUrl}::${file.id}`;
-          if (fetchedPdfCache.has(cacheKey)) continue;
+          if (!pickerBackdrop?.classList.contains('is-open')) return;
 
           try {
-            await getOrFetchPdfFile(gasUrl, file);
+            await getBookPages(gasUrl, file);
           } catch (err) {
             console.warn(`先読みスキップ (${file.name}):`, err);
           }
@@ -2692,10 +2877,11 @@
           const img = document.createElement('img');
           img.className = 'ibook-picker-thumb-img';
           img.referrerPolicy = 'no-referrer';
-          img.decoding = 'async';
           img.src = thumbUrl;
           img.alt = altText;
           img.loading = 'eager';
+          img.decoding = 'async';
+          img.draggable = false;
           img.addEventListener('error', () => {
             setCardThumbnail(thumbWrap, '', altText, fallbackLabel);
           }, { once: true });
@@ -2709,39 +2895,15 @@
         thumbWrap.appendChild(ph);
       }
 
-      function isItemUnlockedByUrlKey(file, urlKey, masterKey) {
-        const isSerialZero = Number(file.serial) === 0;
-        if (masterKey && urlKey && urlKey === masterKey) {
-          return true;
-        }
-        if (isSerialZero) {
-          return true;
-        }
-        if (!urlKey) {
-          return false;
-        }
-        return Boolean(file.licenseKey && file.licenseKey === urlKey);
-      }
-
       function openPickerModal(files, gasUrl) {
         if (!pickerBackdrop || !pickerListEl) return;
-        isDragging = false;
-        pinchStartDist = 0;
-        isPointerInside = false;
-        hoverRotateX = 0;
-        hoverRotateY = 0;
-        bookBody.classList.remove('is-hovering', 'is-panning', 'is-pinching');
-
         syncPickerRotationState();
-        lockBackgroundScroll();
         const sessionId = ++pickerPrefetchSessionId;
         pickerListEl.innerHTML = '';
 
-        const urlKey = getLicenseKeyFromUrl().trim();
-        const masterKey = getMasterKeyFromFiles(files);
-
         files.forEach((file) => {
-          const unlocked = isItemUnlockedByUrlKey(file, urlKey, masterKey);
+          // 解錠の判定はサーバー（GAS）が行い、結果の unlocked だけを使う
+          const unlocked = file.unlocked === true;
 
           const cardBtn = document.createElement('button');
           cardBtn.type = 'button';
@@ -2749,6 +2911,7 @@
           if (!unlocked) {
             cardBtn.classList.add('is-locked');
             cardBtn.setAttribute('aria-disabled', 'true');
+            cardBtn.title = 'ライセンスキー付きのURLから開くと閲覧できます';
           }
           cardBtn.setAttribute('aria-label', `${file.name} を開く`);
 
@@ -2767,29 +2930,18 @@
             if (!unlocked) return;
             closePickerModal();
             try {
-              if (Array.isArray(file.pages) && file.pages.length > 0) {
-                const mappedPages = mapPagesToViewerItems(file.pages, file.name);
-                await loadImagePagesBook(mappedPages, file.name);
-                return;
-              }
-
               if (statusEl) {
                 delete statusEl.dataset.error;
                 statusEl.textContent = `読み込み中 (${file.name})...`;
               }
-
-              if (file.licenseKey) {
-                const bookData = await fetchBookByLicenseKey(gasUrl, file.licenseKey);
-                await loadImagePagesBook(bookData.pages, bookData.title || file.name);
-              } else {
-                const loaded = await getOrFetchPdfFile(gasUrl, file);
-                await loadPdfSource(loaded.bytes, loaded.name);
-              }
+              // 先読み済みならすぐ表示。未取得ならここで serial＋URLのキーをサーバーに送って取得
+              const book = await getBookPages(gasUrl, file);
+              await loadImagePagesBook(book.pages, book.title || file.name);
             } catch (err) {
-              console.error('Googleドライブ読込エラー:', err);
+              console.error('絵本の読込エラー:', err);
               if (statusEl) {
                 statusEl.dataset.error = '1';
-                statusEl.textContent = `Googleドライブ読込失敗: ${err.message}`;
+                statusEl.textContent = `絵本の読込に失敗しました: ${err.message}`;
               }
             }
           });
@@ -2798,11 +2950,13 @@
         });
 
         pickerBackdrop.classList.add('is-open');
+        lockPageScroll();
+        stopPickerInertia();
         if (pickerListEl) {
           pickerListEl.scrollLeft = 0;
           pickerListEl.scrollTop = 0;
         }
-        prefetchTopPdfFiles(files, gasUrl, sessionId);
+        prefetchUnlockedBooks(files, gasUrl, sessionId);
       }
 
       pickerCloseBtn?.addEventListener('click', (e) => {
@@ -2817,7 +2971,7 @@
       });
 
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && isPickerModalOpen()) {
+        if (e.key === 'Escape' && pickerBackdrop?.classList.contains('is-open')) {
           closePickerModal();
         }
       });
@@ -2834,17 +2988,28 @@
         }
 
         try {
-          if (!cachedFileList && statusEl) {
+          if (!cachedList && statusEl) {
             delete statusEl.dataset.error;
             statusEl.textContent = 'Googleドライブの一覧を取得中...';
           }
 
-          const files = await getCachedDriveList(gasUrl);
+          const result = await getCachedDriveList(gasUrl);
+          if (result.legacyGas) {
+            throw new Error('GASが旧版のままです。新しい Code.gs をデプロイし、HTMLのGAS URLを差し替えてください');
+          }
+          const files = result.files;
           if (files.length === 0) {
             throw new Error('表示できるデータが見つかりません');
           }
 
-          if (statusEl) statusEl.textContent = '';
+          if (statusEl) {
+            if (!result.keyValid) {
+              statusEl.dataset.error = '1';
+              statusEl.textContent = '無効なライセンスキーです（見本のみ閲覧できます）';
+            } else {
+              statusEl.textContent = '';
+            }
+          }
           openPickerModal(files, gasUrl);
         } catch (err) {
           console.error('Googleドライブ連携エラー:', err);
@@ -2857,12 +3022,14 @@
 
       window.addEventListener('pagehide', () => {
         stopPickerPrefetch();
-        unlockBackgroundScroll();
+        stopPickerInertia();
+        unlockPageScroll();
         backgroundPrefetchStopped = true;
         highResQueue.length = 0;
         clearTimeout(returnShadowTimer);
         imageCache.clear();
         fetchedPdfCache.clear();
+        bookPagesCache.clear();
         if (pickerBackdrop && pickerBackdrop.parentElement === document.body) {
           pickerBackdrop.remove();
         }
@@ -2895,40 +3062,55 @@
           statusEl.textContent = 'ライセンスキーを照会中...';
         }
 
-        let masterKey = '';
-        if (startupGasUrl && !startupGasUrl.includes('YOUR_DEPLOYMENT_ID')) {
-          try {
-            const list = await getCachedDriveList(startupGasUrl);
-            masterKey = getMasterKeyFromFiles(list);
-          } catch (_) {}
-        }
-
-        if (masterKey && licenseKey === masterKey) {
-          if (HOWTO_PAGES.length > 0) {
-            await showHowtoBook();
-          } else if (pdfUrl) {
-            await loadPdfSource(pdfUrl, pdfUrl);
-          }
-          return;
-        }
-
         try {
-          const bookData = await fetchBookByLicenseKey(startupGasUrl, licenseKey);
-          if (Number(bookData.serial) === 0 && !masterKey) {
+          if (!startupGasUrl || startupGasUrl.includes('YOUR_DEPLOYMENT_ID')) {
+            throw new Error('GAS ウェブアプリの URL が設定されていません');
+          }
+
+          // 1回の通信で「一覧＋購入した本のページ情報」を受け取る（照合はサーバー側）
+          const result = await getCachedDriveList(startupGasUrl);
+
+          if (!result.keyValid) {
+            throw new Error('無効なライセンスキーです');
+          }
+
+          // 旧版GAS向けの互換：従来どおりキーだけで照会する（新しい Code.gs に差し替えると使われなくなる）
+          if (result.legacyGas) {
+            const legacyBook = await fetchBookByLicenseKey(startupGasUrl, licenseKey);
+            if (Number(legacyBook.serial) === 0) {
+              if (HOWTO_PAGES.length > 0) await showHowtoBook();
+              return;
+            }
+            await loadImagePagesBook(legacyBook.pages, legacyBook.title);
+            return;
+          }
+
+          if (result.isMaster) {
             if (HOWTO_PAGES.length > 0) {
               await showHowtoBook();
+            } else if (pdfUrl) {
+              await loadPdfSource(pdfUrl, pdfUrl);
             }
             return;
           }
-          await loadImagePagesBook(bookData.pages, bookData.title);
+
+          const owned = result.files.find((f) => f.matched);
+          if (!owned) {
+            throw new Error('ライセンスキーに対応する絵本が見つかりません');
+          }
+
+          const mappedPages = owned.pages
+            ? mapPagesToViewerItems(owned.pages, owned.name)
+            : (await fetchBookBySerial(startupGasUrl, owned.serial, licenseKey)).pages;
+          await loadImagePagesBook(mappedPages, owned.name);
         } catch (err) {
           console.error('ライセンスキー読込エラー:', err);
+          if (HOWTO_PAGES.length > 0) {
+            await showHowtoBook();
+          }
           if (statusEl) {
             statusEl.dataset.error = '1';
             statusEl.textContent = `ライセンスキー読込失敗: ${err.message}`;
-          }
-          if (HOWTO_PAGES.length > 0) {
-            await showHowtoBook();
           }
         }
       }
