@@ -12,17 +12,19 @@
     margin: 0;
     padding: 30px 15px;
   }
-  .text {
-    font-size: clamp(15px, 5vw, 48px);
+.text-wrap {
+  container-type: inline-size;
+  max-width: 960px;
+  margin: 0 auto;
+}
 
-    font-weight: bold;
-    color: #fe718d;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(960px, 1fr));
-    gap: 24px;
-    max-width: 960px;
-    margin: 0 auto;
-  }
+/* 折り返さず、コンテナ幅に応じて文字サイズを変更 */
+.text {
+  white-space: nowrap;
+  font-size: clamp(12px, 5cqw, 48px);
+  font-weight: bold;
+  color: #fe718d;
+}
   /* 商品を並べるグリッドコンテナ */
   .item-grid {
     display: grid;
@@ -135,7 +137,12 @@
 </style>
 </head>
 <body>
- <div class="text">ここではまかろんぽふぃんのグッズ情報をまとめて公開しているよ！<br>(リンクをクリックすると別ページに飛びます。)</div>
+<div class="text-wrap">
+  <p class="text" data-max-size="48" data-min-size="10">
+    ここではまかろんぽふぃんのグッズ情報をまとめて公開しているよ！<br>(リンクをクリックすると別ページに飛びます。)
+    </p>
+</div>
+    
   <div id="item-list" class="item-grid">読み込み中...</div>
 
 <script>
