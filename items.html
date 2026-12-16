@@ -283,28 +283,8 @@
   }
 
   // 横幅に合わせて折り返さずに文字サイズを自動調整する処理
-  function fitTextToBox() {
-    document.querySelectorAll('.text').forEach((el) => {
-      const parent = el.parentElement;
-      if (!parent) return;
 
-      const maxSize = Number(el.dataset.maxSize) || 30;
-      const minSize = Number(el.dataset.minSize) || 8;
-      let size = maxSize;
 
-      el.style.fontSize = `${size}px`;
-
-      // 親要素の横幅を超える間、0.5pxずつ文字サイズを下げる
-      while (el.scrollWidth > parent.clientWidth && size > minSize) {
-        size -= 0.5;
-        el.style.fontSize = `${size}px`;
-      }
-    });
-  }
-
-  window.addEventListener('DOMContentLoaded', fitTextToBox);
-  window.addEventListener('load', fitTextToBox);
-  window.addEventListener('resize', fitTextToBox);
 
   loadItems();
 </script>
