@@ -12,19 +12,22 @@
     margin: 0;
     padding: 30px 15px;
   }
-.text-wrap {
-  container-type: inline-size;
-  max-width: 960px;
-  margin: 0 auto;
-}
 
-/* 折り返さず、コンテナ幅に応じて文字サイズを変更 */
-.text {
-  white-space: nowrap;
-  font-size: clamp(1rem, 0.5rem + 2vw, 2.5rem);
-  font-weight: bold;
-  color: #fe718d;
-}
+  /* リード文の枠 */
+  .text-wrap {
+    max-width: 960px;
+    margin: 0 auto 20px auto;
+  }
+
+  /* 折り返さず、枠幅に合わせて文字サイズを自動調整するテキスト */
+  .text {
+    white-space: nowrap;
+    font-weight: bold;
+    color: #fe718d;
+    margin: 0;
+    line-height: 1.5;
+  }
+
   /* 商品を並べるグリッドコンテナ */
   .item-grid {
     display: grid;
@@ -34,7 +37,7 @@
     margin: 0 auto;
   }
 
-  /* 商品カード1つ分の枠（画像のデザインを再現） */
+  /* 商品カード1つ分の枠 */
   .item-card {
     display: flex;
     flex-direction: column;
@@ -137,12 +140,12 @@
 </style>
 </head>
 <body>
-<div class="text-wrap">
-  <p class="text" data-max-size="48" data-min-size="10">
-    ここではまかろんぽふぃんのグッズ情報をまとめて公開しているよ！<br>(リンクをクリックすると別ページに飛びます。)
+  <div class="text-wrap">
+    <p class="text" data-max-size="30" data-min-size="8">
+      ここではまかろんぽふぃんのグッズ情報をまとめて公開しているよ！<br>(リンクをクリックすると別ページに飛びます。)
     </p>
-</div>
-    
+  </div>
+
   <div id="item-list" class="item-grid">読み込み中...</div>
 
 <script>
@@ -277,6 +280,30 @@
       console.error(error);
     }
   }
+
+  // 横幅に合わせて折り返さずに文字サイズを自動調整する処理
+  function fitTextToBox() {
+    document.querySelectorAll('.text').forEach((el) => {
+      const parent = el.parentElement;
+      if (!parent) return;
+
+      const maxSize = Number(el.dataset.maxSize) || 30;
+      const minSize = Number(el.dataset.minSize) || 8;
+      let size = maxSize;
+
+      el.style.fontSize = `${size}px`;
+
+      // 親要素の横幅を超える間、0.5pxずつ文字サイズを下げる
+      while (el.scrollWidth > parent.clientWidth && size > minSize) {
+        size -= 0.5;
+        el.style.fontSize = `${size}px`;
+      }
+    });
+  }
+
+  window.addEventListener('DOMContentLoaded', fitTextToBox);
+  window.addEventListener('load', fitTextToBox);
+  window.addEventListener('resize', fitTextToBox);
 
   loadItems();
 </script>
