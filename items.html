@@ -19,20 +19,13 @@
     margin: 0 auto 20px auto;
   }
 
-  /* リード文全体 */
+  /* 折り返さず、枠幅に合わせて文字サイズを自動調整するテキスト */
   .text {
+    white-space: nowrap;
     font-weight: bold;
     color: #fe718d;
     margin: 0;
     line-height: 1.5;
-  }
-
-  /* 各行を折り返さず幅に合わせて調整するための指定 */
-  .fit-line {
-    display: block;
-    white-space: nowrap;
-    width: fit-content;
-    max-width: 100%;
   }
 
   /* 商品を並べるグリッドコンテナ */
@@ -148,9 +141,8 @@
 </head>
 <body>
   <div class="text-wrap">
-    <p class="text" data-max-size="28" data-min-size="8">
-      <span class="fit-line">ここではまかろんぽふぃんのグッズ情報をまとめて公開しているよ！</span>
-      <span class="fit-line">(リンクをクリックすると別ページに飛びます。)</span>
+    <p class="text" data-max-size="30" data-min-size="8">
+      ここではまかろんぽふぃんのグッズ情報をまとめて公開しているよ！<br>(リンクをクリックすると別ページに飛びます。)
     </p>
   </div>
 
@@ -283,43 +275,30 @@
 
         container.appendChild(card);
       });
-
-      fitTextToBox();
     } catch (error) {
       container.innerHTML = "<p>商品の読み込みに失敗しました。CSVのURL設定を確認してください。</p>";
       console.error(error);
-      fitTextToBox();
     }
   }
 
-  // 2行それぞれのテキストを折り返さず、枠幅に収まるサイズへ自動調整する処理
+  // 横幅に合わせて折り返さずに文字サイズを自動調整する処理
   function fitTextToBox() {
-    document.querySelectorAll('.text').forEach((textEl) => {
-      const parent = textEl.parentElement;
+    document.querySelectorAll('.text').forEach((el) => {
+      const parent = el.parentElement;
       if (!parent) return;
 
-      const maxSize = Number(textEl.dataset.maxSize) || 28;
-      const minSize = Number(textEl.dataset.minSize) || 8;
-      const lines = textEl.querySelectorAll('.fit-line');
-      const targets = lines.length > 0 ? Array.from(lines) : [textEl];
-      const availableWidth = parent.clientWidth;
+      const maxSize = Number(el.dataset.maxSize) || 30;
+      const minSize = Number(el.dataset.minSize) || 8;
+      let size = maxSize;
 
-      targets.forEach((el) => {
-        let size = maxSize;
+      el.style.fontSize = `${size}px`;
+
+      // 親要素の横幅を超える間、0.5pxずつ文字サイズを下げる
+      while (el.scrollWidth > parent.clientWidth && size > minSize) {
+        size -= 0.5;
         el.style.fontSize = `${size}px`;
-
-        while (el.getBoundingClientRect().width > availableWidth && size > minSize) {
-          size -= 0.5;
-          el.style.fontSize = `${size}px`;
-        }
-      });
+      }
     });
-  }
-
-  // 埋め込み枠（iframe）のサイズ変化を検知して再調整
-  if (typeof ResizeObserver !== 'undefined') {
-    const observer = new ResizeObserver(() => fitTextToBox());
-    document.querySelectorAll('.text-wrap').forEach((wrap) => observer.observe(wrap));
   }
 
   window.addEventListener('DOMContentLoaded', fitTextToBox);
