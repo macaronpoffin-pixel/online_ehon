@@ -14,20 +14,20 @@
   }
 
   /* リード文の枠 */
-  .text-wrap {
-    max-width: 960px;
-    margin: 0 auto 20px auto;
-  }
+.text-wrap {
+  container-type: inline-size; /* 親要素の幅を基準にする場合 */
+  max-width: 960px;
+  margin: 0 auto 20px auto;
+}
 
-  /* 折り返さず、枠幅に合わせて文字サイズを自動調整するテキスト */
-  .text {
-    white-space: nowrap;
-    font-size: clamp(14px, 3vw, 28px); /* 最小14px・可変3vw・上限28px */
-    font-weight: bold;
-    color: #fe718d;
-    margin: 0;
-    line-height: 1.5;
-  }
+.text {
+  white-space: nowrap;
+  font-size: clamp(10px, 3.2cqw, 28px); /* 最小10px / 可変3.2cqw / 上限28px */
+  font-weight: bold;
+  color: #fe718d;
+  margin: 0;
+  line-height: 1.5;
+}
 
   /* 商品を並べるグリッドコンテナ */
   .item-grid {
