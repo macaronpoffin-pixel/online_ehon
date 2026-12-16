@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>グッズ一覧</title>
+<style>
+  /* 全体の背景（BOOTHのテーマカラーに合わせた薄い水色） */
+  body {
+    background-color: #e0f5ff;
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+    margin: 0;
+    padding: 30px 15px;
+  }
+
+  /* 商品を並べるグリッドコンテナ */
+  .item-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 24px;
+    max-width: 960px;
+    margin: 0 auto;
+  }
+
+  /* 商品カード1つ分の枠（画像のデザインを再現） */
+  .item-card {
+    display: flex;
+    flex-direction: column;
+    background-color: #ffffff;
+    border: 1.5px solid #427bff;
+    border-radius: 8px;
+    overflow: hidden;
+    text-decoration: none;
+    transition: transform 0.2s ease, border-color 0.2s ease;
+  }
+
+  /* ホバー時のアニメーション */
+  .item-card:hover {
+    transform: translateY(-3px);
+    border-color: #fe718d;
+  }
+
+  /* 画像エリア */
+  .item-thumb {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    background-color: #fff;
+    overflow: hidden;
+  }
+
+  .item-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  /* テキスト情報エリア */
+  .item-body {
+    padding: 12px 16px 14px;
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+  }
+
+  /* カテゴリ名 */
+  .item-category {
+    font-size: 12px;
+    color: #fe718d;
+    margin-bottom: 4px;
+  }
+
+  /* 在庫なしバッジ */
+  .badge-soldout {
+    display: inline-block;
+    align-self: flex-start;
+    background-color: #fe718d;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: bold;
+    padding: 2px 8px;
+    border-radius: 4px;
+    margin-bottom: 4px;
+  }
+
+  /* 商品名 */
+  .item-name {
+    font-size: 15px;
+    font-weight: bold;
+    color: #fe718d;
+    line-height: 1.4;
+    margin: 0 0 10px 0;
+    flex-grow: 1;
+  }
+
+  /* 下部（金額とハート） */
+  .item-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: auto;
+  }
+
+  .item-price {
+    font-size: 17px;
+    color: #ff949f;
+    font-weight: 500;
+  }
+
+  .item-likes {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 14px;
+    color: #ffb8c0;
+    font-weight: bold;
+  }
+
+  .item-likes svg {
+    width: 15px;
+    height: 15px;
+    fill: currentColor;
+  }
+</style>
+</head>
+<body>
+
+  <!-- ここにスプレッドシートの商品が自動生成されます -->
+  <div id="item-list" class="item-grid">読み込み中...</div>
+
+<script>
+  // ★ここにスプレッドシートの「ウェブに公開（CSV）」のURLを貼り付けてください
+const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQOTdeTh3aErF9oPaBIjTYLSSCeSegJTeqmzt0o9G26tlYgcKQUGviBoVUCSZ2yMwdbsfPKig4bumcA/pub?gid=0&single=true&output=csv";
+
+  // カンマ区切りや改行を含むCSVを正しく配列に変換する関数
+  function parseCSV(text) {
+    const rows = [];
+    let row = [];
+    let col = "";
+    let inQuotes = false;
+
+    for (let i = 0; i < text.length; i++) {
+      const char = text[i];
+      const nextChar = text[i + 1];
+
+      if (inQuotes) {
+        if (char === '"' && nextChar === '"') {
+          col += '"';
+          i++;
+        } else if (char === '"') {
+          inQuotes = false;
+        } else {
+          col += char;
+        }
+      } else {
+        if (char === '"') {
+          inQuotes = true;
+        } else if (char === ',') {
+          row.push(col);
+          col = "";
+        } else if (char === '\r' && nextChar === '\n') {
+          row.push(col);
+          rows.push(row);
+          row = [];
+          col = "";
+          i++;
+        } else if (char === '\n' || char === '\r') {
+          row.push(col);
+          rows.push(row);
+          row = [];
+          col = "";
+        } else {
+          col += char;
+        }
+      }
+    }
+    if (col !== "" || row.length > 0) {
+      row.push(col);
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  // データを読み込んでHTMLを生成する処理
+  async function loadItems() {
+    const container = document.getElementById("item-list");
+    try {
+      const response = await fetch(CSV_URL);
+      if (!response.ok) throw new Error("データの取得に失敗しました");
+      const csvText = await response.text();
+      const rows = parseCSV(csvText);
+
+      // 1行目（見出し）を除いてループ
+      const items = rows.slice(1).filter(row => row[0]); // 商品名が空の行は除外
+      container.innerHTML = "";
+
+      items.forEach(row => {
+        const name     = row[0] || "";
+        const price    = row[1] || "";
+        const imageUrl = row[2] || "";
+        const itemUrl  = row[3] || "#";
+        const stock    = row[4] || "";
+        const category = row[5] || "";
+        const likes    = row[6] || "";
+
+        // カードのaタグを作成
+        const card = document.createElement("a");
+        card.className = "item-card";
+        card.href = itemUrl;
+        card.target = "_blank";
+        card.rel = "noopener noreferrer";
+
+        // 「在庫なし」の場合のバッジ
+        const soldOutBadge = stock.includes("在庫なし")
+          ? `<span class="badge-soldout">在庫なし</span>`
+          : "";
+
+        // ハート（スキ数）の表示（空欄ならハートのみ表示）
+        const likesHtml = `
+          <div class="item-likes">
+            <svg viewBox="0 0 24 24"><path d="M16.0732 2.25C14.5164 2.25 13.0449 2.88975 12 3.99866C10.9551 2.88975 9.48356 2.25 7.9268 2.25C4.81327 2.25 2.29688 4.7877 2.29688 7.87989C2.29688 13.2112 11.147 20.3766 11.5308 20.6752C11.6588 20.7818 11.8294 20.8458 12 20.8458C12.1706 20.8458 12.3199 20.7818 12.4692 20.6752C12.853 20.3766 21.7031 13.2112 21.7031 7.87989C21.7031 4.7877 19.1867 2.25 16.0732 2.25Z"></path></svg>
+            <span>${likes}</span>
+          </div>
+        `;
+
+        card.innerHTML = `
+          <div class="item-thumb">
+            <img src="${imageUrl}" alt="${name}" loading="lazy">
+          </div>
+          <div class="item-body">
+            <div class="item-category">${category}</div>
+            ${soldOutBadge}
+            <h2 class="item-name">${name}</h2>
+            <div class="item-footer">
+              <div class="item-price">${price}</div>
+              ${likesHtml}
+            </div>
+          </div>
+        `;
+
+        container.appendChild(card);
+      });
+    } catch (error) {
+      container.innerHTML = "<p>商品の読み込みに失敗しました。CSVのURL設定を確認してください。</p>";
+      console.error(error);
+    }
+  }
+
+  loadItems();
+</script>
+
+</body>
+</html>
