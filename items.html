@@ -130,8 +130,8 @@
   <div id="item-list" class="item-grid">読み込み中...</div>
 
 <script>
-  // ★ここにスプレッドシートの「ウェブに公開（CSV）」のURLを貼り付けてください
-const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQOTdeTh3aErF9oPaBIjTYLSSCeSegJTeqmzt0o9G26tlYgcKQUGviBoVUCSZ2yMwdbsfPKig4bumcA/pub?gid=0&single=true&output=csv";
+  // スプレッドシートの「ウェブに公開（CSV）」のURL
+  const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQOTdeTh3aErF9oPaBIjTYLSSCeSegJTeqmzt0o9G26tlYgcKQUGviBoVUCSZ2yMwdbsfPKig4bumcA/pub?gid=0&single=true&output=csv";
 
   // カンマ区切りや改行を含むCSVを正しく配列に変換する関数
   function parseCSV(text) {
@@ -191,18 +191,28 @@ const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQOTdeTh3aErF9o
       const csvText = await response.text();
       const rows = parseCSV(csvText);
 
-      // 1行目（見出し）を除いてループ
-      const items = rows.slice(1).filter(row => row[0]); // 商品名が空の行は除外
+      // 1行目（見出し）を除き、A列が「TRUE」かつB列（商品名）がある行だけ抽出
+      const items = rows.slice(1).filter(row => {
+        const isPublished = (row[0] || "").trim().toUpperCase() === "TRUE";
+        const hasName = Boolean((row[1] || "").trim());
+        return isPublished && hasName;
+      });
+
       container.innerHTML = "";
 
+      if (items.length === 0) {
+        container.innerHTML = "<p>現在公開中の商品はありません。</p>";
+        return;
+      }
+
       items.forEach(row => {
-        const name     = row[0] || "";
-        const price    = row[1] || "";
-        const imageUrl = row[2] || "";
-        const itemUrl  = row[3] || "#";
-        const stock    = row[4] || "";
-        const category = row[5] || "";
-        const likes    = row[6] || "";
+        const name     = row[1] || "";
+        const price    = row[2] || "";
+        const imageUrl = row[3] || "";
+        const itemUrl  = row[4] || "#";
+        const stock    = row[5] || "";
+        const category = row[6] || "";
+        const likes    = row[7] || "";
 
         // カードのaタグを作成
         const card = document.createElement("a");
@@ -216,7 +226,7 @@ const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQOTdeTh3aErF9o
           ? `<span class="badge-soldout">在庫なし</span>`
           : "";
 
-        // ハート（スキ数）の表示（空欄ならハートのみ表示）
+        // ハート（スキ数）の表示
         const likesHtml = `
           <div class="item-likes">
             <svg viewBox="0 0 24 24"><path d="M16.0732 2.25C14.5164 2.25 13.0449 2.88975 12 3.99866C10.9551 2.88975 9.48356 2.25 7.9268 2.25C4.81327 2.25 2.29688 4.7877 2.29688 7.87989C2.29688 13.2112 11.147 20.3766 11.5308 20.6752C11.6588 20.7818 11.8294 20.8458 12 20.8458C12.1706 20.8458 12.3199 20.7818 12.4692 20.6752C12.853 20.3766 21.7031 13.2112 21.7031 7.87989C21.7031 4.7877 19.1867 2.25 16.0732 2.25Z"></path></svg>
